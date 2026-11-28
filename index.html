@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#101318" />
+  <title>MagicMobile3D</title>
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <button id="menuBtn" class="icon-btn" aria-label="Objetos">☷</button>
+      <div class="brand"><b>MagicMobile3D</b><small>Editor de escenas</small></div>
+      <button id="saveBtn" class="top-action">Guardar</button>
+    </header>
+    <main id="viewport"><div id="loading">Iniciando visor 3D…</div></main>
+    <div id="axis" aria-hidden="true">X <i>●</i> &nbsp; Y <em>●</em> &nbsp; Z <b>●</b></div>
+    <section id="drawer" class="drawer">
+      <div class="drawer-head"><b>Escena</b><button id="closeDrawer" class="icon-btn">×</button></div>
+      <div id="objectList" class="object-list"></div>
+      <button id="importBtn" class="wide-btn">＋ Importar modelo GLB</button>
+      <input id="fileInput" type="file" accept=".glb,.gltf,model/gltf-binary,model/gltf+json" hidden />
+    </section>
+    <section id="inspector" class="inspector">
+      <div class="drawer-head"><b id="selectedName">Objeto</b><button id="closeInspector" class="icon-btn">×</button></div>
+      <label>Posición X <input id="posX" type="number" step="0.1" /></label>
+      <label>Posición Y <input id="posY" type="number" step="0.1" /></label>
+      <label>Posición Z <input id="posZ" type="number" step="0.1" /></label>
+      <button id="deleteBtn" class="danger-btn">Eliminar objeto</button>
+    </section>
+    <nav class="toolbar">
+      <button data-add="box"><span>▧</span>Cubo</button>
+      <button data-add="sphere"><span>◉</span>Esfera</button>
+      <button data-add="plane"><span>▱</span>Plano</button>
+      <button id="lightsBtn"><span>☼</span>Luz</button>
+      <button id="objectsBtn"><span>☷</span>Objetos</button>
+    </nav>
+    <div id="toast" role="status"></div>
+  </div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
