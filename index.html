@@ -20,6 +20,7 @@
       <button id="tab2d" class="editor-tab">2D / HUD</button>
       <button id="tabGame" class="editor-tab">Game</button>
       <button id="tabCoding" class="editor-tab" title="ECMAScript para movimiento, gameplay y scripts (no HTML)">JavaScript</button>
+      <button id="tabPython" class="editor-tab" title="Python 3 para scripts de juego">Python</button>
       <button id="tabHtml" class="editor-tab">HTML UI</button>
       <button id="tabSpanish" class="editor-tab">Script español</button>
     </nav>
@@ -61,7 +62,7 @@
         <div id="axis" aria-hidden="true">X <i>●</i> Y <em>●</em> Z <b>●</b></div>
         <div id="viewLabel" class="view-label">Scene View</div>
         <div id="hudCanvas" class="hud-canvas" aria-label="Canvas del HUD"></div><div id="hudEmptyState" class="hud-empty-state">Lienzo HUD 2D · Assets → HUD Text / HUD Button; arrástralos aquí</div><div id="htmlGameLayer" class="html-game-layer" aria-label="Interfaz HTML del juego"></div>
-        <section id="codePanel" class="code-panel"><div class="code-head"><b id="scriptTarget">JavaScript · selecciona un objeto</b><div><button id="playerTemplateBtn" class="template-code">＋ Player + joystick</button><button id="htmlTemplateBtn" class="template-code" style="display:none">＋ Plantilla HUD</button><button id="spanishTemplateBtn" class="template-code" style="display:none">＋ Controlador</button><button id="aiPromptBtn" class="template-code" title="Copiar instrucciones para pedir un script de juego a una IA">Prompt IA</button><button id="runCodeBtn" class="run-code">▶ Ejecutar</button><button id="closeCodeBtn" class="close-code">×</button></div></div><div class="code-editor-shell"><pre id="codeHighlight" aria-hidden="true"><code id="codeHighlightCode"></code></pre><textarea id="codeEditor" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="// Escribe JavaScript para el objeto seleccionado"></textarea></div><div id="codeOutput" class="code-output">El script se guarda en el objeto seleccionado.</div></section>
+        <section id="codePanel" class="code-panel"><div class="code-head"><b id="scriptTarget">JavaScript · selecciona un objeto</b><div><button id="playerTemplateBtn" class="template-code">＋ Player + joystick</button><button id="htmlTemplateBtn" class="template-code" style="display:none">＋ Plantilla HUD</button><button id="spanishTemplateBtn" class="template-code" style="display:none">＋ Controlador</button><button id="pythonTemplateBtn" class="template-code" style="display:none">＋ Player Python</button><button id="aiPromptBtn" class="template-code" title="Copiar instrucciones para pedir un script de juego a una IA">Prompt IA</button><button id="runCodeBtn" class="run-code">▶ Ejecutar</button><button id="closeCodeBtn" class="close-code">×</button></div></div><div class="code-editor-shell"><pre id="codeHighlight" aria-hidden="true"><code id="codeHighlightCode"></code></pre><textarea id="codeEditor" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="// Escribe JavaScript para el objeto seleccionado"></textarea></div><div id="codeOutput" class="code-output">El script se guarda en el objeto seleccionado.</div></section>
         <div id="gameOverlay" class="game-overlay"><button id="stopPlayBtn">■ Salir de Play</button><span>Vista de juego</span></div>
         <div id="touchJoystick" class="touch-joystick" aria-label="Joystick virtual"><div class="joystick-ring"><div id="joystickKnob" class="joystick-knob"></div></div><small>MOVER</small></div>
       </section>
@@ -82,6 +83,8 @@
     <footer class="statusbar"><span id="statusText">Escena vacía · cuadrícula lista</span><span id="modeStatus">Modo 3D</span></footer>
     <div id="toast" role="status"></div>
   </div>
+  <script src="./vendor/skulpt.min.js"></script>
+  <script src="./vendor/skulpt-stdlib.js"></script>
   <script type="module" src="/src/main.js"></script>
 </body>
 </html>

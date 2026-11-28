@@ -53,3 +53,9 @@ fin
 - New WorldEnvironment3D node controls HDRI, ambient color/intensity, direct sun brightness, sky brightness, fog, and renderer shadows.
 - Audio Source accepts local audio files, saves them in IndexedDB, supports volume/loop/test playback and 3D attenuation when Web Audio spatial panning is available.
 - GPUParticles3D-style point particles are a lightweight mobile-friendly Three.js points system with editable count, speed, size and color.
+
+## v0.13.0: Python 3 scripting
+- Added an offline Python editor powered by the bundled Skulpt runtime, with Python 3 mode enabled. Scripts are executed as Python source; they are not transpiled to JavaScript.
+- Each object keeps separate Python and JavaScript script variants. Python API includes joystick movement, frame callbacks, transforms, HUD, animation and particle helpers. The Prompt IA button switches to Python-specific instructions.
+- Skulpt's runtime and standard library are bundled locally, so Python scripts do not need an internet connection. Skulpt is a Python 3.7-ish implementation, not CPython; some standard-library modules and native packages are not available. License is included at `public/vendor/SKULPT-LICENSE.txt`.
+- API reference and example: [PYTHON_MAGIC.md](PYTHON_MAGIC.md).
