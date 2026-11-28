@@ -28,6 +28,8 @@ jobs:
         run: npm run build
       - name: Prepare Cordova Android project
         run: npx cordova platform add android@14.0.1
+      - name: Install orientation plugin
+        run: npx cordova plugin add cordova-plugin-screen-orientation@3.0.4
       - name: Build debug APK
         run: npx cordova build android --debug
       - uses: actions/upload-artifact@v4
