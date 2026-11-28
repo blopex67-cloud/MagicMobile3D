@@ -1,17 +1,20 @@
-# MagicMobile3D v0.7.0
+# MagicMobile3D v0.8.0
 
-Editor de creación 3D/2D para Android hecho en HTML, CSS y JavaScript con Three.js y Cordova.
+Editor 2D/3D Android en JavaScript, HTML y CSS, basado en Three.js y Cordova.
 
-## Funciones
-- Proyecto nuevo vacío: solo aparece la cuadrícula; no se añaden cubo, suelo, cámara ni luces de escena automáticamente.
-- Panel **Assets** ordenado por meshes 3D, importación, luces/cámara, HUD y biblioteca de iconos.
-- HUD Text/Button e iconos colocables en la vista **2D / HUD**. Se guardan y aparecen en la pantalla al ejecutar Play; no se confunden con los controles del editor.
-- El script puede crear HUD con `api.addHudText('SCORE: 0', 5, 5)`, `api.addHudButton('PAUSA', 80, 8)` o `api.addHudImage('https://.../icon.svg', 5, 5)`. Para acciones de botón: `api.onHudClick('PAUSA', () => api.log('Pausa'));`. Estos HUD se colocan en 2D / HUD y se muestran sobre el juego durante Play.
-- Importar imágenes/iconos por URL HTTPS desde Assets; iconos comunes integrados también.
-- Añadir una **Game Camera** y escoger cuál es la principal. Play renderiza desde esa cámara.
-- Arrastrar una fila sobre otra en Hierarchy hace que el primer objeto sea hijo del segundo; por ejemplo, arrastra Camera sobre Player y seguirá su movimiento.
-- Player + joystick, scripts JavaScript por objeto, importación GLB/GLTF/FBX/OBJ y modos 3D/2D.
-- Modo Android inmersivo sin barras del sistema y pantalla completa.
+## Cambios de esta versión
+- Resaltado de sintaxis JavaScript en tema oscuro: comentarios, palabras clave, strings, números y API tienen colores distintos.
+- Vista **2D / HUD** renderiza solo cuadrícula y nodos de interfaz; los modelos, luces y cámaras 3D se ocultan. Al volver a 3D se restauran.
+- Árbol de nodos 2D en Hierarchy. Selecciona un HUD para editar texto, posición, tamaño y URL de icono; se puede borrar desde Inspector.
+- Assets ya no incluye una librería de iconos para la interfaz del editor. En Assets > Button Icon crea un botón HUD con una imagen HTTPS que aparece dentro del botón, tanto en Play como en el editor 2D.
+- Scripts admiten propiedades exportadas estilo Godot con comentarios como `// @export var speed: number = 3.5`. En el script usa `api.exportValue('speed', 3.5)`; la propiedad queda editable y guardada en Inspector.
+- Los modelos importados se guardan como blobs en IndexedDB del dispositivo y la escena guarda su referencia y transform; al abrir la app vuelven a cargarse.
+- Animaciones de modelos GLB/GLTF/FBX se muestran en Inspector para previsualizar. Desde JavaScript: `api.animationNames(object)` y `api.playAnimation(object, 'Walk')`.
+- La plantilla Player incluye joystick y propiedades editables para velocidad, umbral, animación Idle y Walk.
 
-## Build
-GitHub Actions compila y publica el APK debug en la Release de la versión.
+## HUD desde JavaScript
+- `api.addHudText('SCORE: 0', 5, 5)`
+- `api.addHudButton('PAUSA', 80, 8, 'https://sitio/icon.svg')`
+- `api.onHudClick('PAUSA', () => api.log('Pausa'))`
+
+Usa Guardar para persistir escena, jerarquía, HUD, referencias de assets, scripts y sus propiedades en el teléfono. La app inicia un proyecto nuevo vacío, con solo la cuadrícula.

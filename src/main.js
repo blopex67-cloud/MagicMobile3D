@@ -53,6 +53,7 @@ let isPlaying = false;
 let is2D = false;
 let savedEditorView = null;
 let savedEditorVisibility = null;
+let savedPlayObjectVisibility = null;
 let runtimeCallbacks = [];
 let joystickEnabled = false;
 const joystickState = { x: 0, y: 0, active: false };
@@ -61,6 +62,11 @@ const joystickKnob = $('joystickKnob');
 let joystickPointerId = null;
 let selectedHud = null;
 const hudObjects = [];
+let saved3DVisibility = null;
+let savedSelected3D = null;
+const pendingSavedModels = [];
+let storedSceneData = null;
+const animationMixers = new Map();
 const hudClickCallbacks = new Map();
 let draggedObject = null;
 let playCamera = null;
@@ -152,6 +158,14 @@ function refreshList() {
   const list = $('objectList');
   if (!list) return;
   list.replaceChildren();
+  if (is2D) {
+    const root = document.createElement('div'); root.className='two-d-root'; root.textContent='▾ 2D Scene'; list.append(root);
+    for (const item of hudObjects) {
+      const row=document.createElement('button'); row.className=`object-row hud-tree-row${selectedHud===item?' selected':''}`; row.style.paddingLeft='18px'; row.textContent=`${item.type==='button'?'Button':item.type==='image'?'Icon':'Text'} · ${item.text||item.name}`;
+      row.onclick=()=>selectHud(item); list.append(row);
+    }
+    return;
+  }
   const draw = (object, depth = 0) => {
     const button = document.createElement('button');
     button.className = `object-row${selected === object ? ' selected' : ''}`;
@@ -175,6 +189,14 @@ function refreshList() {
   };
   for (const object of objects.filter((item) => !objects.includes(item.parent))) draw(object);
 }
+function selectHud(item) {
+  selected=null;selectedHud=item;
+  transformControls.detach();selectionBox.visible=false;
+  document.querySelectorAll('.hud-widget').forEach((node)=>node.classList.toggle('selected',node===item.element));
+  $('transformInspector').style.display='none';$('hudInspector').style.display='block';$('scriptExports').style.display='none';$('modelAnimations').style.display='none';$('mainCameraBtn').style.display='none';$('objectScriptBtn').style.display='none';
+  $('selectedName').textContent=item.name;$('hudTextValue').value=item.text||'';$('hudX').value=Number(item.x).toFixed(1);$('hudY').value=Number(item.y).toFixed(1);$('hudScale').value=item.scale||1;$('hudIconUrl').value=item.iconUrl||'';
+  refreshList();
+}
 function parentObject(child, parent) {
   if (!child || !parent || child === parent || child.userData.kind === 'hud' || parent.userData.kind === 'hud') return;
   let ancestor = parent;
@@ -196,7 +218,7 @@ function addGameCamera() {
   const body = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.24, 0.22), new THREE.MeshBasicMaterial({color:0x91c6ff}));
   const lens = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.22, 8), new THREE.MeshBasicMaterial({color:0xd7ebff}));
   lens.rotation.x = -Math.PI / 2; lens.position.z = -0.2; glyph.add(body,lens); cam.add(glyph); cam.userData.editorGlyph = glyph;
-  scene.add(cam); objects.push(cam); choose(cam); refreshList();
+  scene.add(cam); objects.push(cam); if(is2D){cam.visible=false;saved3DVisibility?.push([cam,true]);} choose(cam); refreshList();
   return cam;
 }
 function addHudWidget(type = 'text', text, iconUrl = '') {
@@ -204,13 +226,13 @@ function addHudWidget(type = 'text', text, iconUrl = '') {
   hudObjects.push(item);
   const el = document.createElement('div');
   el.className = `hud-widget${type === 'button' ? ' hud-button' : ''}${type === 'image' ? ' hud-image' : ''}`;
-  if (type === 'image') { const image=document.createElement('img');image.src=iconUrl;image.alt='HUD icon';el.append(image); } else el.textContent = item.text;
+  if (type === 'image') { const image=document.createElement('img');image.src=iconUrl;image.alt='HUD icon';el.append(image); } else if(type==='button' && iconUrl) { const image=document.createElement('img');image.src=iconUrl;image.alt='';el.append(image);const label=document.createElement('span');label.textContent=item.text;el.append(label); } else el.textContent = item.text;
   el.style.left = `${item.x}%`; el.style.top = `${item.y}%`;
   el.dataset.hud = 'true';
   if(type==='button') el.addEventListener('click',()=>{ if(!isPlaying) return; for(const fn of (hudClickCallbacks.get(item.text)||[])) { try{fn(item);}catch(error){console.error('HUD click callback error',error);} } });
   el.addEventListener('pointerdown', (event) => {
     if (!is2D || isPlaying) return;
-    event.preventDefault(); event.stopPropagation(); selectedHud = item;
+    event.preventDefault(); event.stopPropagation(); selectHud(item);
     document.querySelectorAll('.hud-widget').forEach((node) => node.classList.toggle('selected', node === el));
     const r = $('viewport').getBoundingClientRect();
     const move = (e) => { item.x = THREE.MathUtils.clamp((e.clientX-r.left)/r.width*100,0,95); item.y=THREE.MathUtils.clamp((e.clientY-r.top)/r.height*100,0,92); el.style.left=`${item.x}%`;el.style.top=`${item.y}%`; };
@@ -218,6 +240,7 @@ function addHudWidget(type = 'text', text, iconUrl = '') {
     window.addEventListener('pointermove',move);window.addEventListener('pointerup',end,{once:true});
   });
   $('hudCanvas').append(el); item.element = el;
+  if(is2D) selectHud(item);
   if (!is2D && !isPlaying) toast('HUD añadido: abre 2D / HUD para colocarlo');
   return item;
 }
@@ -228,8 +251,12 @@ function refreshHudVisibility() {
 function parentAndRefresh() { refreshList(); }
 
 function updateInspector() {
+  if (selectedHud) { selectHud(selectedHud); return; }
   if (!selected) return;
+  $('transformInspector').style.display='block';$('hudInspector').style.display='none';$('objectScriptBtn').style.display='block';
   $('selectedName').textContent = selected.name || 'Object';
+  renderExportFields(selected);
+  renderAnimations(selected);
   for (const [id, axis] of [['posX','x'],['posY','y'],['posZ','z']]) $(id).value = selected.position[axis].toFixed(2);
   for (const [id, axis] of [['rotX','x'],['rotY','y'],['rotZ','z']]) $(id).value = THREE.MathUtils.radToDeg(selected.rotation[axis]).toFixed(0);
   for (const [id, axis] of [['scaleX','x'],['scaleY','y'],['scaleZ','z']]) $(id).value = selected.scale[axis].toFixed(2);
@@ -237,6 +264,7 @@ function updateInspector() {
 }
 function choose(object) {
   selectedHud = null;
+  $('transformInspector').style.display='block';$('hudInspector').style.display='none';$('objectScriptBtn').style.display='block';$('scriptExports').style.display='none';$('modelAnimations').style.display='none';
   document.querySelectorAll('.hud-widget').forEach((node) => node.classList.remove('selected'));
   selected = object;
   refreshList();
@@ -256,6 +284,7 @@ function choose(object) {
   updateInspector();
   $('scriptTarget').textContent = `JavaScript · ${object.name || 'Object'}`;
   $('codeEditor').value = object.userData.script || '';
+  updateCodeHighlight();
   selectionBox.visible = !isPlaying;
   if (!isPlaying) transformControls.attach(object);
   else transformControls.detach();
@@ -274,6 +303,7 @@ function addPrimitive(kind = 'box', name) {
   object.receiveShadow = true;
   scene.add(object);
   objects.push(object);
+  if(is2D){object.visible=false;saved3DVisibility?.push([object,true]);}
   choose(object);
   return object;
 }
@@ -311,13 +341,23 @@ function enter2D() {
   camera2D.up.set(0, 1, 0);
   camera2D.lookAt(0, 0, 0);
   camera = camera2D;
+  savedSelected3D = selected;
+  selected = null;
+  saved3DVisibility = objects.map((o)=>[o,o.visible]);
+  for(const o of objects) o.visible=false;
+  selectionBox.visible=false;
+  selectedHud=null;
+  $('transformInspector').style.display='block';$('hudInspector').style.display='none';$('objectScriptBtn').style.display='block';
+  $('mainCameraBtn').style.display='none';$('selectedName').textContent='2D Scene';
   grid3D.visible = false;
   axes3D.visible = false;
   grid2D.visible = true;
   bindControls();
   updateModeUI();
-  $('statusText').textContent = 'Modo 2D · formas en el plano XY';
-  choose(selected);
+  refreshList();
+  $('statusText').textContent = 'Modo 2D · Solo HUD y nodos 2D';
+  $('objectsTab').click();
+  choose(null);
   resize();
 }
 function exit2D() {
@@ -329,6 +369,8 @@ function exit2D() {
     camera.position.copy(savedEditorView.position);
     camera.quaternion.copy(savedEditorView.quaternion);
   }
+  if(saved3DVisibility) for(const [o,visible] of saved3DVisibility) o.visible=visible;
+  saved3DVisibility=null;
   grid3D.visible = true;
   axes3D.visible = false;
   grid2D.visible = false;
@@ -337,20 +379,21 @@ function exit2D() {
   controls.update();
   updateModeUI();
   $('statusText').textContent = 'Escena lista';
-  choose(selected);
+  const restoreSelection=savedSelected3D;savedSelected3D=null;choose(restoreSelection||null);refreshList();
   resize();
 }
 
 // New project starts empty; only the editor grid is visible.
 function restoreScene() {
   try {
-    const data = JSON.parse(localStorage.getItem('magicmobile3d-scene-v7') || 'null');
+    const data = JSON.parse(localStorage.getItem('magicmobile3d-scene-v8') || 'null'); storedSceneData=data;
     if (!Array.isArray(data?.objects)) return false;
     for (const object of [...objects]) scene.remove(object);
     objects.length = 0;
     const parentLinks = [];
     for (const saved of data.objects) {
       let object;
+      if (saved.kind === 'model') { pendingSavedModels.push(saved); continue; }
       if (saved.kind === 'camera') { object = addGameCamera(); }
       else if (saved.kind === 'light') { object = addPointLight(); }
       else if (saved.kind === 'hud') { addHudWidget(saved.type, saved.text, saved.iconUrl); const h=hudObjects[hudObjects.length-1]; h.x=saved.x;h.y=saved.y;h.name=saved.name;h.element.style.left=`${h.x}%`;h.element.style.top=`${h.y}%`; continue; }
@@ -365,12 +408,12 @@ function restoreScene() {
       if (saved.rotation) object.rotation.fromArray(saved.rotation);
       if (saved.scale) object.scale.fromArray(saved.scale);
       if (saved.color !== undefined && object.material?.color) object.material.color.setHex(saved.color);
-      object.userData.script = saved.script || '';
+      object.userData.script = saved.script || ''; object.userData.scriptExports=saved.scriptExports||{}; object.userData.assetId=saved.assetId||''; object.userData.assetExt=saved.assetExt||'';
       if(saved.parent) parentLinks.push([object,saved.parent]);
       if(saved.main) object.userData.main=true;
     }
     for(const [child,parentName] of parentLinks){const parent=objects.find(o=>o.name===parentName);if(parent)parent.add(child);}
-    for (const h of (data.hud || [])) { const item=addHudWidget(h.type,h.text,h.iconUrl); item.name=h.name||item.name;item.x=h.x??item.x;item.y=h.y??item.y;item.element.style.left=`${item.x}%`;item.element.style.top=`${item.y}%`; }
+    for (const h of (data.hud || [])) { const item=addHudWidget(h.type,h.text,h.iconUrl); item.name=h.name||item.name;item.x=h.x??item.x;item.y=h.y??item.y;item.scale=h.scale||1;item.element.style.left=`${item.x}%`;item.element.style.top=`${item.y}%`;item.element.style.transform=`scale(${item.scale})`; }
     refreshHudVisibility();
     return true;
   } catch (error) { console.warn('Could not restore scene', error); return false; }
@@ -380,24 +423,29 @@ if (restoreScene()) choose(objects[0] || null); else choose(null);
 $('objectsToggle').onclick = () => $('drawer').classList.toggle('open');
 $('objectsTab').onclick = () => { $('objectsTab').classList.add('active');$('assetsTab').classList.remove('active');$('objectPane').classList.add('active');$('assetPane').classList.remove('active'); };
 $('assetsTab').onclick = () => { $('assetsTab').classList.add('active');$('objectsTab').classList.remove('active');$('assetPane').classList.add('active');$('objectPane').classList.remove('active'); };
-for (const button of document.querySelectorAll('[data-asset="box"]')) button.onclick = () => addPrimitive('box');
-for (const button of document.querySelectorAll('[data-asset="sphere"]')) button.onclick = () => addPrimitive('sphere');
-for (const button of document.querySelectorAll('[data-asset="plane"]')) button.onclick = () => addPrimitive('plane');
-$('assetImport').onclick = () => $('fileInput').click();
-$('assetCamera').onclick = addGameCamera;
+function ensure3DMode(){if(is2D)exit2D();}
+for (const button of document.querySelectorAll('[data-asset="box"]')) button.onclick = () => {ensure3DMode();addPrimitive('box');};
+for (const button of document.querySelectorAll('[data-asset="sphere"]')) button.onclick = () => {ensure3DMode();addPrimitive('sphere');};
+for (const button of document.querySelectorAll('[data-asset="plane"]')) button.onclick = () => {ensure3DMode();addPrimitive('plane');};
+$('assetImport').onclick = () => {ensure3DMode();$('fileInput').click();};
+$('assetCamera').onclick = () => {ensure3DMode();addGameCamera();};
 function addPointLight() {
   const light = new THREE.PointLight(0xffd995, 20, 13);
   light.position.set(0, 2.5, 0);
   light.name = `Point Light ${++serial}`;
   light.userData.kind = 'light';
   const marker = new THREE.Mesh(new THREE.SphereGeometry(0.12, 14, 8), new THREE.MeshBasicMaterial({ color: 0xffdf9a }));
-  light.add(marker); scene.add(light); objects.push(light); choose(light); toast('Luz añadida'); return light;
+  light.add(marker); scene.add(light); objects.push(light); if(is2D){light.visible=false;saved3DVisibility?.push([light,true]);} choose(light); toast('Luz añadida'); return light;
 }
-$('assetLight').onclick = addPointLight;
-$('assetHudText').onclick = () => { if(!is2D) enter2D(); addHudWidget('text','SCORE: 0'); };
-$('assetHudButton').onclick = () => { if(!is2D) enter2D(); addHudWidget('button','START'); };
-$('assetWebIcon').onclick = () => { const url=window.prompt('Pega la URL directa de una imagen o icono SVG:','https://'); if(url && /^https:\/\//i.test(url)) { const h=addHudWidget('image','',url); if(!is2D) enter2D(); refreshHudVisibility(); } else if(url) toast('Usa una URL HTTPS directa de imagen o SVG'); };
-for (const iconButton of document.querySelectorAll('[data-icon]')) iconButton.onclick = () => addHudWidget('text',iconButton.dataset.icon);
+$('assetLight').onclick = () => {ensure3DMode();addPointLight();};
+$('assetHudText').onclick = () => { if(!is2D) enter2D(); addHudWidget('text','SCORE: 0'); refreshList(); };
+$('assetHudButton').onclick = () => { if(!is2D) enter2D(); addHudWidget('button','START'); refreshList(); };
+$('assetWebIcon').onclick = () => { const url=window.prompt('URL HTTPS directa del icono para el botón del HUD:','https://'); if(url && /^https:\/\//i.test(url)) { if(!is2D) enter2D(); const label=window.prompt('Texto del botón:','BUTTON')||'BUTTON'; addHudWidget('button',label,url); refreshHudVisibility(); } else if(url) toast('Usa una URL HTTPS directa de imagen o SVG'); };
+$('hudTextValue').oninput=()=>{if(!selectedHud)return;selectedHud.text=$('hudTextValue').value;const el=selectedHud.element;const img=el.querySelector('img');if(img){let span=el.querySelector('span');if(!span){span=document.createElement('span');el.append(span);}span.textContent=selectedHud.text;}else el.textContent=selectedHud.text;refreshList();};
+$('hudX').onchange=()=>{if(!selectedHud)return;selectedHud.x=THREE.MathUtils.clamp(Number($('hudX').value)||0,0,100);selectedHud.element.style.left=`${selectedHud.x}%`;};
+$('hudY').onchange=()=>{if(!selectedHud)return;selectedHud.y=THREE.MathUtils.clamp(Number($('hudY').value)||0,0,100);selectedHud.element.style.top=`${selectedHud.y}%`;};
+$('hudScale').oninput=()=>{if(!selectedHud)return;selectedHud.scale=Number($('hudScale').value)||1;selectedHud.element.style.transform=`scale(${selectedHud.scale})`;};
+$('applyHudIcon').onclick=()=>{if(!selectedHud||selectedHud.type!=='button'){toast('Selecciona un HUD Button en el árbol 2D');return;}const url=$('hudIconUrl').value.trim();if(!/^https:\/\//i.test(url)){toast('Pega una URL HTTPS directa');return;}selectedHud.iconUrl=url;selectedHud.element.replaceChildren();const image=document.createElement('img');image.src=url;image.alt='';const label=document.createElement('span');label.textContent=selectedHud.text;selectedHud.element.append(image,label);};
 
 $('moveTool').dataset.mode = 'translate';
 $('rotateTool').dataset.mode = 'rotate';
@@ -421,14 +469,13 @@ for (const [id, axis] of [['posX','x'],['posY','y'],['posZ','z']]) $(id).onchang
 for (const [id, axis] of [['rotX','x'],['rotY','y'],['rotZ','z']]) $(id).onchange = (event) => { if (selected) { selected.rotation[axis] = THREE.MathUtils.degToRad(Number(event.target.value) || 0); selectionBox.update(); } };
 for (const [id, axis] of [['scaleX','x'],['scaleY','y'],['scaleZ','z']]) $(id).onchange = (event) => { if (selected) { selected.scale[axis] = Math.max(0.01, Number(event.target.value) || 0.01); selectionBox.update(); } };
 $('deleteBtn').onclick = () => {
-  if (selectedHud && is2D) { selectedHud.element.remove(); hudObjects.splice(hudObjects.indexOf(selectedHud),1); selectedHud=null; refreshHudVisibility(); toast('Elemento HUD eliminado'); return; }
+  if (selectedHud && is2D) { selectedHud.element.remove(); hudObjects.splice(hudObjects.indexOf(selectedHud),1); selectedHud=null; refreshHudVisibility(); refreshList(); toast('Elemento HUD eliminado'); return; }
   if (!selected) { toast('Selecciona un objeto para eliminarlo'); return; }
   transformControls.detach(); for(const child of [...selected.children]) scene.attach(child); scene.remove(selected); objects.splice(objects.indexOf(selected), 1);
   selected = null; selectionBox.visible = false; $('selectedName').textContent = 'Properties'; refreshList(); toast('Objeto eliminado');
 };
 
 // Import GLB, GLTF, FBX and OBJ. FBX/OBJ are parsed from the chosen file; GLB is recommended for portable assets.
-$('assetImport').onclick = () => $('fileInput').click();
 function normalizeImported(object, name) {
   object.name = name;
   object.userData.kind = 'model';
@@ -441,44 +488,17 @@ function normalizeImported(object, name) {
   object.scale.multiplyScalar(2.4 / maxDimension);
   object.position.y += is2D ? 0 : 0.03;
   object.traverse((child) => { if (child.isMesh) { child.castShadow = true; child.receiveShadow = true; if (is2D && !child.material) child.material = new THREE.MeshStandardMaterial({ color: 0xb5c9ed }); } });
-  scene.add(object); objects.push(object); choose(object);
+  scene.add(object); objects.push(object); if(is2D){object.visible=false;saved3DVisibility?.push([object,true]);} choose(object);
   controls.target.set(0, is2D ? 0 : 0.55, 0); controls.update();
 }
 $('fileInput').onchange = async (event) => {
-  const file = event.target.files?.[0];
-  if (!file) return;
-  const name = file.name.replace(/\.(glb|gltf|fbx|obj)$/i, '') || 'Imported Model';
-  const extension = file.name.split('.').pop().toLowerCase();
-  try {
-    if (extension === 'obj') {
-      const object = new OBJLoader().parse(await file.text());
-      normalizeImported(object, name);
-      toast('Modelo OBJ importado');
-    } else if (extension === 'fbx') {
-      const object = new FBXLoader().parse(await file.arrayBuffer(), '');
-      normalizeImported(object, name);
-      toast('Modelo FBX importado');
-    } else if (extension === 'glb' || extension === 'gltf') {
-      const loader = new GLTFLoader();
-      if (extension === 'glb') {
-        const buffer = await file.arrayBuffer();
-        const result = await new Promise((resolve, reject) => loader.parse(buffer, '', resolve, reject));
-        normalizeImported(result.scene, name);
-        toast('Modelo GLB importado');
-      } else {
-        const url = URL.createObjectURL(file);
-        const result = await new Promise((resolve, reject) => loader.load(url, resolve, undefined, reject));
-        normalizeImported(result.scene, name);
-        URL.revokeObjectURL(url);
-        toast('Modelo GLTF importado; texturas externas requieren archivos accesibles');
-      }
-    } else toast('Formato no compatible: usa GLB, GLTF, FBX u OBJ');
-  } catch (error) {
-    console.error('Model import error:', error);
-    toast(`No se pudo importar ${extension.toUpperCase()}`);
-  }
-  event.target.value = '';
+  const file=event.target.files?.[0];if(!file)return;
+  const name=file.name.replace(/\.(glb|gltf|fbx|obj)$/i,'')||'Imported Model';
+  try {const assetId=`asset-${Date.now()}-${Math.random().toString(36).slice(2,8)}`;await storeModelAsset(assetId,file);await parseModelFile(file,name,assetId);persistScene(false);toast('Modelo importado y guardado en el proyecto y Assets');}
+  catch(error){console.error('Model import error:',error);toast(`No se pudo importar ${file.name.split('.').pop().toUpperCase()}`);}
+  event.target.value='';
 };
+restoreImportedModels();
 
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
@@ -496,28 +516,80 @@ renderer.domElement.addEventListener('pointerup', (event) => {
   if (objects.includes(object)) { choose(object); $('inspector').classList.add('open'); }
 });
 
-$('saveBtn').onclick = () => {
+function persistScene(showToast=true) {
   try {
-    const data = { version: 7, objects: objects.filter((object) => ['box','sphere','plane','2d','model','camera','light'].includes(object.userData.kind)).map((object) => ({ name: object.name, kind: object.userData.kind, position: object.position.toArray(), rotation: object.rotation.toArray(), scale: object.scale.toArray(), color: object.material?.color?.getHex?.() ?? 0x8b91ff, script: object.userData.script || '', parent: objects.includes(object.parent) ? object.parent.name : null, main: !!object.userData.main, intensity: object.intensity, distance: object.distance })) , hud: hudObjects.map(({name,type,text,iconUrl,x,y})=>({name,type,text,iconUrl,x,y})) };
-    localStorage.setItem('magicmobile3d-scene-v7', JSON.stringify(data));
-    toast('Escena y scripts guardados en este teléfono');
-  } catch { toast('No se pudo guardar la escena'); }
-};
+    const data = { version: 8, objects: objects.filter((object) => ['box','sphere','plane','2d','model','camera','light'].includes(object.userData.kind)).map((object) => ({ name: object.name, kind: object.userData.kind, position: object.position.toArray(), rotation: object.rotation.toArray(), scale: object.scale.toArray(), color: object.material?.color?.getHex?.() ?? 0x8b91ff, script: object.userData.script || '', scriptExports:object.userData.scriptExports||{}, assetId:object.userData.assetId||'', assetExt:object.userData.assetExt||'', parent: objects.includes(object.parent) ? object.parent.name : null, main: !!object.userData.main, intensity: object.intensity, distance: object.distance })) , hud: hudObjects.map(({name,type,text,iconUrl,x,y,scale})=>({name,type,text,iconUrl,x,y,scale})) };
+    localStorage.setItem('magicmobile3d-scene-v8', JSON.stringify(data));
+    if(showToast) toast('Escena, modelos y scripts guardados en este teléfono');
+    return true;
+  } catch { if(showToast) toast('No se pudo guardar la escena'); return false; }
+}
+$('saveBtn').onclick = () => persistScene(true);
 
-// Selected object owns its script. Editing persists immediately on that object.
+// Colored JavaScript editor; textarea remains the actual editable surface.
+function escapeHtml(text){return String(text).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+function updateCodeHighlight(){
+  const text=$('codeEditor').value;
+  const token=/\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\b(?:const|let|var|function|return|if|else|for|while|new|true|false|null|async|await|class|this|throw|try|catch)\b|\b\d+(?:\.\d+)?\b|\b(?:api|Math|THREE)\b/g;
+  let out='',last=0,m;
+  while((m=token.exec(text))){out+=escapeHtml(text.slice(last,m.index));const t=m[0];let cls=t.startsWith('//')||t.startsWith('/*')?'syn-comment':t.startsWith('"')||t.startsWith("'")||t.startsWith('`')?'syn-string':/^\d/.test(t)?'syn-number':/^(const|let|var|function|return|if|else|for|while|new|true|false|null|async|await|class|this|throw|try|catch)$/.test(t)?'syn-keyword':/^(api|Math|THREE)$/.test(t)?'syn-function':'syn-operator';out+=`<span class="${cls}">${escapeHtml(t)}</span>`;last=m.index+t.length;}
+  out+=escapeHtml(text.slice(last));$('codeHighlightCode').innerHTML=text.length?out+'\n':'<span class="syn-comment">// Escribe JavaScript aquí…</span>\n';
+}
+$('codeEditor').addEventListener('scroll',()=>{const pre=$('codeHighlight');pre.scrollTop=$('codeEditor').scrollTop;pre.scrollLeft=$('codeEditor').scrollLeft;});
+updateCodeHighlight();
+function parseExportDefaults(source) {
+  const re=/^\s*\/\/\s*@export\s+(?:var\s+)?([A-Za-z_$][\w$]*)\s*:\s*(number|float|int|integer|string|boolean|bool)\s*=\s*(.+?)\s*$/gm;
+  const result=[];let m;while((m=re.exec(source))){let value=m[3].trim();if(['number','float','int','integer'].includes(m[2]))value=Number(value);else if(['boolean','bool'].includes(m[2]))value=value==='true';else {try{value=JSON.parse(value);}catch{value=value.replace(/^['"]|['"]$/g,'');}}result.push({name:m[1],type:m[2],defaultValue:value});}return result;
+}
+function renderExportFields(object) {
+  const fields=$('exportFields');fields.replaceChildren();const entries=parseExportDefaults(object.userData.script||'');
+  $('scriptExports').style.display=entries.length?'block':'none';object.userData.scriptExports ||= {};
+  for(const entry of entries){const row=document.createElement('label');row.className='export-field';const title=document.createElement('span');title.textContent=entry.name;const input=document.createElement('input');const isBool=['boolean','bool'].includes(entry.type),isNumber=['number','float','int','integer'].includes(entry.type);input.type=isBool?'checkbox':isNumber?'number':'text';if(isBool)input.checked=object.userData.scriptExports[entry.name]??entry.defaultValue;else input.value=object.userData.scriptExports[entry.name]??entry.defaultValue;input.onchange=()=>{object.userData.scriptExports[entry.name]=isBool?input.checked:isNumber?Number(input.value):input.value;};row.append(title,input);fields.append(row);}
+}
+function renderAnimations(object) {
+  const panel=$('modelAnimations'),list=$('animationList');list.replaceChildren();const clips=object.userData.animationClips||object.animations||[];panel.style.display=clips.length?'block':'none';
+  for(const clip of clips){const row=document.createElement('div');row.className='animation-row';const name=document.createElement('span');name.textContent=clip.name||'Animation';const button=document.createElement('button');button.textContent='▶ Preview';button.onclick=()=>playModelAnimation(object,clip.name,{loop:false});row.append(name,button);list.append(row);}
+}
+function playModelAnimation(root,name,options={}) {
+  const clips=root?.userData?.animationClips||root?.animations||[];const clip=clips.find(c=>c.name===name);if(!clip){toast(`Animación no encontrada: ${name}`);return false;}
+  let entry=animationMixers.get(root);if(!entry){entry={mixer:new THREE.AnimationMixer(root),actions:new Map()};animationMixers.set(root,entry);}
+  let action=entry.actions.get(name);if(!action){action=entry.mixer.clipAction(clip);entry.actions.set(name,action);}const previous=entry.activeAction;if(previous&&previous!==action){if((options.fade??0.15)>0)action.reset().crossFadeFrom(previous,options.fade??0.15,true);else previous.stop();}for(const other of entry.actions.values())if(other!==action&&other!==previous)other.stop();action.setLoop(options.loop===false?THREE.LoopOnce:THREE.LoopRepeat,options.loop===false?1:Infinity);action.clampWhenFinished=options.loop===false;action.play();entry.activeAction=action;return true;
+}
+async function openAssetDatabase() {return await new Promise((resolve,reject)=>{const req=indexedDB.open('MagicMobile3DAssets',1);req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains('models'))req.result.createObjectStore('models');};req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});}
+async function storeModelAsset(id,blob) {try{const db=await openAssetDatabase();await new Promise((resolve,reject)=>{const tx=db.transaction('models','readwrite');tx.objectStore('models').put(blob,id);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});db.close();}catch(error){console.error(error);toast('No se pudo guardar el archivo del modelo');}}
+async function getModelAsset(id) {const db=await openAssetDatabase();return await new Promise((resolve,reject)=>{const tx=db.transaction('models','readonly');const req=tx.objectStore('models').get(id);req.onsuccess=()=>{db.close();resolve(req.result||null);};req.onerror=()=>{db.close();reject(req.error);};});}
+async function parseModelFile(file,name,assetId='') {
+  const ext=(file.name.split('.').pop()||'').toLowerCase();let model,clips=[];
+  if(ext==='obj')model=new OBJLoader().parse(await file.text());
+  else if(ext==='fbx'){model=new FBXLoader().parse(await file.arrayBuffer(),'');clips=model.animations||[];}
+  else if(ext==='glb'||ext==='gltf'){const loader=new GLTFLoader();let result;if(ext==='glb'){const buffer=await file.arrayBuffer();result=await new Promise((resolve,reject)=>loader.parse(buffer,'',resolve,reject));}else{const url=URL.createObjectURL(file);try{result=await new Promise((resolve,reject)=>loader.load(url,resolve,undefined,reject));}finally{URL.revokeObjectURL(url);}}model=result.scene;clips=result.animations||[];}
+  else throw new Error('Formato no compatible');
+  model.userData.animationClips=clips;model.userData.assetId=assetId;model.userData.assetExt=ext;normalizeImported(model,name);renderAnimations(model);return model;
+}
+async function restoreImportedModels(){
+  for(const saved of pendingSavedModels){if(!saved.assetId)continue;try{const blob=await getModelAsset(saved.assetId);if(!blob)continue;const file=new File([blob],`${saved.name||'model'}.${saved.assetExt||'glb'}`);const model=await parseModelFile(file,saved.name||'Imported Model',saved.assetId);if(saved.position)model.position.fromArray(saved.position);if(saved.rotation)model.rotation.fromArray(saved.rotation);if(saved.scale)model.scale.fromArray(saved.scale);model.userData.script=saved.script||'';model.userData.scriptExports=saved.scriptExports||{};}catch(error){console.warn('Saved model unavailable',error);}}
+  for(const saved of pendingSavedModels){const child=objects.find(o=>o.userData.assetId===saved.assetId);const parent=objects.find(o=>o.name===saved.parent);if(child&&parent)parent.add(child);}
+  if(selected)choose(selected);refreshList();
+}
 $('codeEditor').oninput = () => {
   if (!selected) return;
   selected.userData.script = $('codeEditor').value;
+  renderExportFields(selected);
+  updateCodeHighlight();
   refreshList();
 };
 function makeScriptApi(target) {
   return {
     object: target,
     THREE,
+    exportValue: (name, defaultValue) => { target.userData.scriptExports ||= {}; if(!(name in target.userData.scriptExports)) target.userData.scriptExports[name]=defaultValue; return target.userData.scriptExports[name]; },
+    getExport: (name, defaultValue) => { target.userData.scriptExports ||= {}; if(!(name in target.userData.scriptExports)) target.userData.scriptExports[name]=defaultValue; return target.userData.scriptExports[name]; },
+    playAnimation: (objectOrName, maybeName, options={}) => { let root=target,name=objectOrName,opts=maybeName&&typeof maybeName==='object'?maybeName:options; if(objectOrName?.isObject3D){root=objectOrName;name=maybeName;} return playModelAnimation(root,String(name),opts); },
+    animationNames: (object=target) => (object.userData.animationClips||object.animations||[]).map(c=>c.name),
     addCube: (name = 'Cube from script') => addPrimitive('box', String(name)),
     addSphere: (name = 'Sphere from script') => addPrimitive('sphere', String(name)),
     addHudText: (text = 'HUD', x = 5, y = 5) => { const h=addHudWidget('text',String(text));h.x=Number(x);h.y=Number(y);h.element.style.left=`${h.x}%`;h.element.style.top=`${h.y}%`;refreshHudVisibility();return h; },
-    addHudButton: (text = 'BUTTON', x = 75, y = 80) => { const h=addHudWidget('button',String(text));h.x=Number(x);h.y=Number(y);h.element.style.left=`${h.x}%`;h.element.style.top=`${h.y}%`;refreshHudVisibility();return h; },
+    addHudButton: (text = 'BUTTON', x = 75, y = 80, iconUrl = '') => { const h=addHudWidget('button',String(text),String(iconUrl));h.x=Number(x);h.y=Number(y);h.element.style.left=`${h.x}%`;h.element.style.top=`${h.y}%`;refreshHudVisibility();return h; },
     addHudImage: (url, x = 5, y = 5) => { const h=addHudWidget('image','',String(url));h.x=Number(x);h.y=Number(y);h.element.style.left=`${h.x}%`;h.element.style.top=`${h.y}%`;refreshHudVisibility();return h; },
     onHudClick: (buttonText, callback) => { if(typeof callback==='function'){const key=String(buttonText);const list=hudClickCallbacks.get(key)||[];list.push(callback);hudClickCallbacks.set(key,list);} },
     move: (x = 0, y = 0, z = 0) => { target.position.set(Number(x), Number(y), Number(z)); if (selected === target) updateInspector(); },
@@ -548,11 +620,36 @@ $('objectScriptBtn').onclick = () => {
   if (!selected) { toast('Selecciona un objeto primero'); return; }
   openCode();
 };
-const playerJoystickTemplate = `// Controlador de jugador con joystick virtual (JavaScript)\n// Asigna este script al objeto que actuará como jugador.\napi.enableJoystick();\nconst velocidad = 3.5;\napi.onUpdate(({ object, delta }) => {\n  const stick = api.joystick;\n  // Arriba en el joystick mueve hacia adelante (-Z).\n  object.position.x += stick.x * velocidad * delta;\n  object.position.z += stick.y * velocidad * delta;\n});\napi.log('Player listo: usa el joystick en Play');`;
+const playerJoystickTemplate = `// Player táctil — JavaScript con propiedades editables en Inspector
+// @export var speed: float = 3.5
+// @export var movementThreshold: float = 0.1
+// @export var idleAnimation: string = "Idle"
+// @export var walkAnimation: string = "Walk"
+api.enableJoystick();
+const velocidad = api.exportValue('speed', 3.5);
+const umbralMovimiento = api.exportValue('movementThreshold', 0.1);
+const ANIM_IDLE = api.exportValue('idleAnimation', 'Idle');
+const ANIM_WALK = api.exportValue('walkAnimation', 'Walk');
+let animacionActual = null;
+function reproducirAnimacion(object, nombre) {
+  if (animacionActual === nombre) return;
+  animacionActual = nombre;
+  api.playAnimation(object, nombre);
+}
+api.onUpdate(({ object, delta }) => {
+  const stick = api.joystick;
+  object.position.x += stick.x * velocidad * delta;
+  object.position.z += stick.y * velocidad * delta;
+  const enMovimiento = Math.hypot(stick.x, stick.y) > umbralMovimiento;
+  const clip = enMovimiento ? ANIM_WALK : ANIM_IDLE;
+  if (api.animationNames(object).includes(clip)) reproducirAnimacion(object, clip);
+});
+api.log('Player listo: joystick y animaciones Idle/Walk');`;
 $('playerTemplateBtn').onclick = () => {
   if (!selected) { toast('Selecciona primero el objeto que será el jugador'); return; }
   selected.userData.script = playerJoystickTemplate;
   $('codeEditor').value = playerJoystickTemplate;
+  updateCodeHighlight();renderExportFields(selected);
   $('scriptTarget').textContent = `JavaScript · ${selected.name}`;
   refreshList();
   $('codeOutput').textContent = 'Plantilla asignada a este objeto. Pulsa Play para probarla.';
@@ -564,6 +661,7 @@ function openCode() {
   $('codePanel').classList.add('open');
   $('scriptTarget').textContent = `JavaScript · ${selected.name}`;
   $('codeEditor').value = selected.userData.script || '';
+  updateCodeHighlight();renderExportFields(selected);
   $('codeEditor').focus();
 }
 $('tabCoding').onclick = openCode;
@@ -583,6 +681,7 @@ function enterPlay() {
   hudClickCallbacks.clear();
   isPlaying = true;
   savedEditorVisibility = { grid3D: grid3D.visible, grid2D: grid2D.visible, axes3D: axes3D.visible };
+  if(is2D){savedPlayObjectVisibility=objects.map((o)=>[o,o.visible]);if(saved3DVisibility)for(const [o,visible] of saved3DVisibility)o.visible=visible;}
   grid3D.visible = false;
   grid2D.visible = false;
   axes3D.visible = false;
@@ -619,7 +718,7 @@ function stopPlay() {
   $('playBtn').textContent = '▶ Play';
   if (savedEditorVisibility) { grid3D.visible=savedEditorVisibility.grid3D; grid2D.visible=savedEditorVisibility.grid2D; axes3D.visible=savedEditorVisibility.axes3D; }
   for (const o of objects) if (o.userData.editorGlyph) o.userData.editorGlyph.visible = true;
-  playCamera = null; refreshHudVisibility();
+  playCamera = null; if(is2D&&savedPlayObjectVisibility){for(const [o,visible] of savedPlayObjectVisibility)o.visible=visible;savedPlayObjectVisibility=null;} refreshHudVisibility();
   transformControls.getHelper().visible = true;
   controls.enabled = true;
   if (selected) { selectionBox.visible = true; transformControls.attach(selected); updateInspector(); }
@@ -654,11 +753,12 @@ function animate(now = performance.now()) {
   requestAnimationFrame(animate);
   controls.update();
   if (selectionBox.visible) selectionBox.update();
-  if (isPlaying) {
+  {
     const delta = Math.min(0.05, Math.max(0, (now - lastFrameTime) / 1000));
     const time = (now - playStartTime) / 1000;
     lastFrameTime = now;
-    for (const { target, callback } of runtimeCallbacks) {
+    for(const {mixer} of animationMixers.values()) mixer.update(delta);
+    if(isPlaying) for (const { target, callback } of runtimeCallbacks) {
       try { callback({ object: target, time, delta, THREE }); }
       catch (error) { console.error('onUpdate script error', error); }
     }
