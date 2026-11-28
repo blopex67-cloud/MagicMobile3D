@@ -1,4 +1,4 @@
-# MagicMobile3D v0.8.1
+# MagicMobile3D v0.9.0
 
 Editor 2D/3D Android en JavaScript, HTML y CSS, basado en Three.js y Cordova.
 
@@ -19,4 +19,6 @@ Editor 2D/3D Android en JavaScript, HTML y CSS, basado en Three.js y Cordova.
 
 Usa Guardar para persistir escena, jerarquía, HUD, referencias de assets, scripts y sus propiedades en el teléfono. La app inicia un proyecto nuevo vacío, con solo la cuadrícula.
 
-- v0.8.1: inspector and navigation lists support vertical touch scrolling on Android.
+- v0.9.0: inspector and navigation lists support vertical touch scrolling on Android.
+
+- v0.9.0: HUD touch drag uses cancel-safe pointer listeners, keeps controls inside the canvas, autosaves edits, shows fallback on broken remote icons, and offsets newly created widgets to avoid stacking.

@@ -72,6 +72,9 @@ let draggedObject = null;
 let playCamera = null;
 let playStartTime = 0;
 let lastFrameTime = 0;
+let sceneSaveTimer = null;
+let activeHudDrag = null;
+function scheduleSceneSave(){clearTimeout(sceneSaveTimer);sceneSaveTimer=setTimeout(()=>{if(typeof persistScene==='function')persistScene(false);},350);}
 
 const selectionBox = new THREE.BoxHelper(new THREE.Object3D(), 0x8fb9ff);
 selectionBox.visible = false;
@@ -195,6 +198,7 @@ function selectHud(item) {
   document.querySelectorAll('.hud-widget').forEach((node)=>node.classList.toggle('selected',node===item.element));
   $('transformInspector').style.display='none';$('hudInspector').style.display='block';$('scriptExports').style.display='none';$('modelAnimations').style.display='none';$('mainCameraBtn').style.display='none';$('objectScriptBtn').style.display='none';
   $('selectedName').textContent=item.name;$('hudTextValue').value=item.text||'';$('hudX').value=Number(item.x).toFixed(1);$('hudY').value=Number(item.y).toFixed(1);$('hudScale').value=item.scale||1;$('hudIconUrl').value=item.iconUrl||'';
+  $('hudIconField').style.display=item.type==='button'?'block':'none';$('hudTextField').style.display=item.type==='image'?'none':'block';
   refreshList();
 }
 function parentObject(child, parent) {
@@ -221,28 +225,49 @@ function addGameCamera() {
   scene.add(cam); objects.push(cam); if(is2D){cam.visible=false;saved3DVisibility?.push([cam,true]);} choose(cam); refreshList();
   return cam;
 }
+function renderHudWidget(item) {
+  const el=item.element; if(!el)return;
+  el.replaceChildren();
+  if(item.type==='image'){
+    const image=document.createElement('img');image.src=item.iconUrl||'';image.alt=item.name||'HUD icon';image.draggable=false;
+    image.addEventListener('error',()=>{el.classList.add('hud-image-error');el.textContent='Icono no disponible';});
+    image.addEventListener('load',()=>el.classList.remove('hud-image-error'));
+    el.append(image);
+  } else if(item.type==='button'&&item.iconUrl){
+    const image=document.createElement('img');image.src=item.iconUrl;image.alt='';image.draggable=false;
+    image.addEventListener('error',()=>{image.remove();});
+    const label=document.createElement('span');label.textContent=item.text||'BUTTON';el.append(image,label);
+  } else el.textContent=item.text||'';
+  el.style.left=`${item.x}%`;el.style.top=`${item.y}%`;el.style.transform=`scale(${item.scale||1})`;
+  el.classList.toggle('selected',selectedHud===item&&is2D);
+}
+function clampHudPosition(item,x,y){
+  const rect=$('viewport').getBoundingClientRect();const el=item.element;
+  const w=(el?.offsetWidth||40)*(item.scale||1),h=(el?.offsetHeight||28)*(item.scale||1);const sx=(w/Math.max(rect.width,1))*100,sy=(h/Math.max(rect.height,1))*100;
+  item.x=THREE.MathUtils.clamp(x,0,Math.max(0,100-sx));item.y=THREE.MathUtils.clamp(y,0,Math.max(0,100-sy));
+  el.style.left=`${item.x}%`;el.style.top=`${item.y}%`;
+  if(selectedHud===item){$('hudX').value=item.x.toFixed(1);$('hudY').value=item.y.toFixed(1);}
+}
+function finishHudDrag(event){
+  if(!activeHudDrag||event.pointerId!==activeHudDrag.pointerId)return;
+  const {item,move}=activeHudDrag;window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',finishHudDrag);window.removeEventListener('pointercancel',finishHudDrag);window.removeEventListener('blur',cancelHudDrag);
+  activeHudDrag=null;item.element?.classList.remove('dragging');scheduleSceneSave();
+}
+function cancelHudDrag(){if(!activeHudDrag)return;const {item,move}=activeHudDrag;window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',finishHudDrag);window.removeEventListener('pointercancel',finishHudDrag);window.removeEventListener('blur',cancelHudDrag);item.element?.classList.remove('dragging');activeHudDrag=null;scheduleSceneSave();}
 function addHudWidget(type = 'text', text, iconUrl = '') {
-  const item = { name: `${type === 'button' ? 'HUD Button' : type === 'image' ? 'Web Icon' : 'HUD Text'} ${++serial}`, kind: 'hud', type, text: text || (type === 'button' ? 'BUTTON' : 'Text'), iconUrl, x: type === 'button' ? 78 : 6, y: type === 'button' ? 82 : 8, element: null };
-  hudObjects.push(item);
-  const el = document.createElement('div');
-  el.className = `hud-widget${type === 'button' ? ' hud-button' : ''}${type === 'image' ? ' hud-image' : ''}`;
-  if (type === 'image') { const image=document.createElement('img');image.src=iconUrl;image.alt='HUD icon';el.append(image); } else if(type==='button' && iconUrl) { const image=document.createElement('img');image.src=iconUrl;image.alt='';el.append(image);const label=document.createElement('span');label.textContent=item.text;el.append(label); } else el.textContent = item.text;
-  el.style.left = `${item.x}%`; el.style.top = `${item.y}%`;
-  el.dataset.hud = 'true';
-  if(type==='button') el.addEventListener('click',()=>{ if(!isPlaying) return; for(const fn of (hudClickCallbacks.get(item.text)||[])) { try{fn(item);}catch(error){console.error('HUD click callback error',error);} } });
-  el.addEventListener('pointerdown', (event) => {
-    if (!is2D || isPlaying) return;
-    event.preventDefault(); event.stopPropagation(); selectHud(item);
-    document.querySelectorAll('.hud-widget').forEach((node) => node.classList.toggle('selected', node === el));
-    const r = $('viewport').getBoundingClientRect();
-    const move = (e) => { item.x = THREE.MathUtils.clamp((e.clientX-r.left)/r.width*100,0,95); item.y=THREE.MathUtils.clamp((e.clientY-r.top)/r.height*100,0,92); el.style.left=`${item.x}%`;el.style.top=`${item.y}%`; };
-    const end=()=>{window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',end);};
-    window.addEventListener('pointermove',move);window.addEventListener('pointerup',end,{once:true});
+  const item={id:`hud-${++serial}`,name:`${type==='button'?'HUD Button':type==='image'?'HUD Image':'HUD Text'} ${serial}`,kind:'hud',type,text:text||(type==='button'?'BUTTON':'Text'),iconUrl,x:type==='button'?Math.max(4,78-(hudObjects.filter(o=>o.type==='button').length%5)*7):6,y:type==='button'?Math.max(8,82-(hudObjects.filter(o=>o.type==='button').length%5)*8):8+(hudObjects.filter(o=>o.type!=='button').length%6)*7,scale:1,element:null};
+  const el=document.createElement('div');el.className=`hud-widget${type==='button'?' hud-button':''}${type==='image'?' hud-image':''}`;el.dataset.hudId=item.id;el.dataset.hud='true';item.element=el;renderHudWidget(item);
+  if(type==='button')el.addEventListener('click',()=>{if(!isPlaying)return;for(const fn of(hudClickCallbacks.get(item.text)||[])){try{fn(item);}catch(error){console.error('HUD click callback error',error);}}});
+  el.addEventListener('pointerdown',(event)=>{
+    if(!is2D||isPlaying||event.button!==0)return;
+    event.preventDefault();event.stopPropagation();selectHud(item);el.classList.add('dragging');
+    const rect=$('viewport').getBoundingClientRect();const startX=event.clientX,startY=event.clientY,startLeft=item.x,startTop=item.y;
+    const move=(e)=>{if(!activeHudDrag||e.pointerId!==activeHudDrag.pointerId)return;e.preventDefault();clampHudPosition(item,startLeft+(e.clientX-startX)/Math.max(rect.width,1)*100,startTop+(e.clientY-startY)/Math.max(rect.height,1)*100);};
+    activeHudDrag={item,pointerId:event.pointerId,move};window.addEventListener('pointermove',move,{passive:false});window.addEventListener('pointerup',finishHudDrag);window.addEventListener('pointercancel',finishHudDrag);window.addEventListener('blur',cancelHudDrag);
   });
-  $('hudCanvas').append(el); item.element = el;
-  if(is2D) selectHud(item);
-  if (!is2D && !isPlaying) toast('HUD añadido: abre 2D / HUD para colocarlo');
-  return item;
+  $('hudCanvas').append(el);hudObjects.push(item);
+  if(is2D)selectHud(item);else toast('HUD añadido: abre 2D / HUD para editarlo');
+  refreshHudVisibility();refreshList();scheduleSceneSave();return item;
 }
 function refreshHudVisibility() {
   $('hudCanvas').style.display = (is2D || isPlaying) && hudObjects.length ? 'block' : 'none';
@@ -331,6 +356,7 @@ function disposeControls() {
 }
 function enter2D() {
   if (is2D || isPlaying) return;
+  cancelHudDrag();
   savedEditorView = { position: camera.position.clone(), quaternion: camera.quaternion.clone(), target: controls.target.clone() };
   disposeControls();
   is2D = true;
@@ -362,6 +388,7 @@ function enter2D() {
 }
 function exit2D() {
   if (!is2D || isPlaying) return;
+  cancelHudDrag();
   disposeControls();
   is2D = false;
   camera = camera3D;
@@ -413,7 +440,7 @@ function restoreScene() {
       if(saved.main) object.userData.main=true;
     }
     for(const [child,parentName] of parentLinks){const parent=objects.find(o=>o.name===parentName);if(parent)parent.add(child);}
-    for (const h of (data.hud || [])) { const item=addHudWidget(h.type,h.text,h.iconUrl); item.name=h.name||item.name;item.x=h.x??item.x;item.y=h.y??item.y;item.scale=h.scale||1;item.element.style.left=`${item.x}%`;item.element.style.top=`${item.y}%`;item.element.style.transform=`scale(${item.scale})`; }
+    for (const h of (data.hud || [])) { const item=addHudWidget(h.type,h.text,h.iconUrl); item.id=h.id||item.id;item.name=h.name||item.name;item.x=h.x??item.x;item.y=h.y??item.y;item.scale=h.scale||1;item.element.dataset.hudId=item.id;renderHudWidget(item); }
     refreshHudVisibility();
     return true;
   } catch (error) { console.warn('Could not restore scene', error); return false; }
@@ -440,12 +467,12 @@ function addPointLight() {
 $('assetLight').onclick = () => {ensure3DMode();addPointLight();};
 $('assetHudText').onclick = () => { if(!is2D) enter2D(); addHudWidget('text','SCORE: 0'); refreshList(); };
 $('assetHudButton').onclick = () => { if(!is2D) enter2D(); addHudWidget('button','START'); refreshList(); };
-$('assetWebIcon').onclick = () => { const url=window.prompt('URL HTTPS directa del icono para el botón del HUD:','https://'); if(url && /^https:\/\//i.test(url)) { if(!is2D) enter2D(); const label=window.prompt('Texto del botón:','BUTTON')||'BUTTON'; addHudWidget('button',label,url); refreshHudVisibility(); } else if(url) toast('Usa una URL HTTPS directa de imagen o SVG'); };
-$('hudTextValue').oninput=()=>{if(!selectedHud)return;selectedHud.text=$('hudTextValue').value;const el=selectedHud.element;const img=el.querySelector('img');if(img){let span=el.querySelector('span');if(!span){span=document.createElement('span');el.append(span);}span.textContent=selectedHud.text;}else el.textContent=selectedHud.text;refreshList();};
-$('hudX').onchange=()=>{if(!selectedHud)return;selectedHud.x=THREE.MathUtils.clamp(Number($('hudX').value)||0,0,100);selectedHud.element.style.left=`${selectedHud.x}%`;};
-$('hudY').onchange=()=>{if(!selectedHud)return;selectedHud.y=THREE.MathUtils.clamp(Number($('hudY').value)||0,0,100);selectedHud.element.style.top=`${selectedHud.y}%`;};
-$('hudScale').oninput=()=>{if(!selectedHud)return;selectedHud.scale=Number($('hudScale').value)||1;selectedHud.element.style.transform=`scale(${selectedHud.scale})`;};
-$('applyHudIcon').onclick=()=>{if(!selectedHud||selectedHud.type!=='button'){toast('Selecciona un HUD Button en el árbol 2D');return;}const url=$('hudIconUrl').value.trim();if(!/^https:\/\//i.test(url)){toast('Pega una URL HTTPS directa');return;}selectedHud.iconUrl=url;selectedHud.element.replaceChildren();const image=document.createElement('img');image.src=url;image.alt='';const label=document.createElement('span');label.textContent=selectedHud.text;selectedHud.element.append(image,label);};
+$('assetWebIcon').onclick = () => { const raw=window.prompt('URL HTTPS directa del icono para el botón del HUD:','https://'); if(!raw)return; let url;try{url=new URL(raw.trim());}catch{toast('Pega una URL HTTPS válida');return;} if(url.protocol!=='https:'||!url.hostname){toast('Usa una URL HTTPS válida');return;} if(!is2D)enter2D(); const label=window.prompt('Texto del botón:','BUTTON')||'BUTTON'; addHudWidget('button',label,url.href); refreshHudVisibility(); };
+$('hudTextValue').oninput=()=>{if(!selectedHud)return;selectedHud.text=$('hudTextValue').value;renderHudWidget(selectedHud);refreshList();scheduleSceneSave();};
+$('hudX').onchange=()=>{if(!selectedHud)return;clampHudPosition(selectedHud,Number($('hudX').value)||0,selectedHud.y);scheduleSceneSave();};
+$('hudY').onchange=()=>{if(!selectedHud)return;clampHudPosition(selectedHud,selectedHud.x,Number($('hudY').value)||0);scheduleSceneSave();};
+$('hudScale').oninput=()=>{if(!selectedHud)return;selectedHud.scale=THREE.MathUtils.clamp(Number($('hudScale').value)||1,0.5,3);renderHudWidget(selectedHud);scheduleSceneSave();};
+$('applyHudIcon').onclick=()=>{if(!selectedHud||selectedHud.type!=='button'){toast('Selecciona un botón HUD en el árbol 2D');return;}let url;try{url=new URL($('hudIconUrl').value.trim());}catch{toast('Pega una URL HTTPS válida');return;}if(url.protocol!=='https:'){toast('El icono debe usar HTTPS');return;}selectedHud.iconUrl=url.href;renderHudWidget(selectedHud);scheduleSceneSave();toast('Icono actualizado en el botón');};
 
 $('moveTool').dataset.mode = 'translate';
 $('rotateTool').dataset.mode = 'rotate';
@@ -469,7 +496,7 @@ for (const [id, axis] of [['posX','x'],['posY','y'],['posZ','z']]) $(id).onchang
 for (const [id, axis] of [['rotX','x'],['rotY','y'],['rotZ','z']]) $(id).onchange = (event) => { if (selected) { selected.rotation[axis] = THREE.MathUtils.degToRad(Number(event.target.value) || 0); selectionBox.update(); } };
 for (const [id, axis] of [['scaleX','x'],['scaleY','y'],['scaleZ','z']]) $(id).onchange = (event) => { if (selected) { selected.scale[axis] = Math.max(0.01, Number(event.target.value) || 0.01); selectionBox.update(); } };
 $('deleteBtn').onclick = () => {
-  if (selectedHud && is2D) { selectedHud.element.remove(); hudObjects.splice(hudObjects.indexOf(selectedHud),1); selectedHud=null; refreshHudVisibility(); refreshList(); toast('Elemento HUD eliminado'); return; }
+  if (selectedHud && is2D) { selectedHud.element.remove(); hudObjects.splice(hudObjects.indexOf(selectedHud),1); selectedHud=null; $('hudInspector').style.display='none';$('transformInspector').style.display='block';$('selectedName').textContent='2D Scene';refreshHudVisibility();refreshList();scheduleSceneSave();toast('Elemento HUD eliminado'); return; }
   if (!selected) { toast('Selecciona un objeto para eliminarlo'); return; }
   transformControls.detach(); for(const child of [...selected.children]) scene.attach(child); scene.remove(selected); objects.splice(objects.indexOf(selected), 1);
   selected = null; selectionBox.visible = false; $('selectedName').textContent = 'Properties'; refreshList(); toast('Objeto eliminado');
@@ -518,7 +545,7 @@ renderer.domElement.addEventListener('pointerup', (event) => {
 
 function persistScene(showToast=true) {
   try {
-    const data = { version: 8, objects: objects.filter((object) => ['box','sphere','plane','2d','model','camera','light'].includes(object.userData.kind)).map((object) => ({ name: object.name, kind: object.userData.kind, position: object.position.toArray(), rotation: object.rotation.toArray(), scale: object.scale.toArray(), color: object.material?.color?.getHex?.() ?? 0x8b91ff, script: object.userData.script || '', scriptExports:object.userData.scriptExports||{}, assetId:object.userData.assetId||'', assetExt:object.userData.assetExt||'', parent: objects.includes(object.parent) ? object.parent.name : null, main: !!object.userData.main, intensity: object.intensity, distance: object.distance })) , hud: hudObjects.map(({name,type,text,iconUrl,x,y,scale})=>({name,type,text,iconUrl,x,y,scale})) };
+    const data = { version: 8, objects: objects.filter((object) => ['box','sphere','plane','2d','model','camera','light'].includes(object.userData.kind)).map((object) => ({ name: object.name, kind: object.userData.kind, position: object.position.toArray(), rotation: object.rotation.toArray(), scale: object.scale.toArray(), color: object.material?.color?.getHex?.() ?? 0x8b91ff, script: object.userData.script || '', scriptExports:object.userData.scriptExports||{}, assetId:object.userData.assetId||'', assetExt:object.userData.assetExt||'', parent: objects.includes(object.parent) ? object.parent.name : null, main: !!object.userData.main, intensity: object.intensity, distance: object.distance })) , hud: hudObjects.map(({id,name,type,text,iconUrl,x,y,scale})=>({id,name,type,text,iconUrl,x,y,scale})) };
     localStorage.setItem('magicmobile3d-scene-v8', JSON.stringify(data));
     if(showToast) toast('Escena, modelos y scripts guardados en este teléfono');
     return true;
@@ -675,6 +702,7 @@ $('runCodeBtn').onclick = async () => {
 
 function enterPlay() {
   if (isPlaying) return;
+  cancelHudDrag();
   $('codePanel').classList.remove('open');
   disableJoystick();
   runtimeCallbacks = [];
@@ -708,6 +736,7 @@ function enterPlay() {
 }
 function stopPlay() {
   if (!isPlaying) return;
+  cancelHudDrag();
   isPlaying = false;
   runtimeCallbacks = [];
   disableJoystick();

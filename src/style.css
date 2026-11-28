@@ -2,3 +2,4 @@
 
 /* Allow vertical touch scrolling in inspector and side panels on Android. */
 .inspector{overflow-x:hidden!important;overflow-y:auto!important;min-height:0;touch-action:pan-y!important;-webkit-overflow-scrolling:touch;overscroll-behavior-y:contain;scrollbar-width:thin}.inspector>.panel-heading{position:sticky;top:0;z-index:2;flex:none;background:#101113}.inspector>.inspector-section,.inspector>.script-object-btn,.inspector>.danger-btn{flex:none}.side-pane,.object-list{touch-action:pan-y;-webkit-overflow-scrolling:touch;overscroll-behavior-y:contain}
+.hud-widget.dragging{cursor:grabbing;opacity:.88;z-index:2}.hud-widget.hud-image-error{min-width:80px;min-height:32px;background:#4a252be8;border-color:#e38d96;font-size:9px}.hud-inspector label{margin-top:8px}.hud-inspector .script-object-btn{width:calc(100% - 14px)}#hudIconField{margin-top:8px}
