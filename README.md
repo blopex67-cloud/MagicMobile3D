@@ -60,6 +60,11 @@ fin
 - Skulpt's runtime and standard library are bundled locally, so Python scripts do not need an internet connection. Skulpt is a Python 3.7-ish implementation, not CPython; some standard-library modules and native packages are not available. License is included at `public/vendor/SKULPT-LICENSE.txt`.
 - API reference and example: [PYTHON_MAGIC.md](PYTHON_MAGIC.md).
 
+## v0.15.0: editable HUD joystick and controls
+- Added a **HUD Joystick** asset that can be placed and scaled in the 2D HUD canvas. It appears as a live touch controller during Play and exposes joystick input to JavaScript/Python game scripts.
+- Existing script-activated joystick remains available when a scene has no placed HUD joystick; duplicate on-screen joysticks are prevented.
+- Added the joystick to the empty HUD canvas hint so the Assets workflow is clear.
+
 ## v0.14.0: compact Coding and HUD-only 2D editor
 - Replaced separate JavaScript/Python/Spanish/HTML tabs with a single **Coding** tab and language selector.
 - Removed the AI prompt button and related UI.

@@ -10,3 +10,10 @@
 .workspace.is-2d #hudCanvas{display:block!important;z-index:4}
 .code-head-actions{display:flex;align-items:center;gap:3px;min-width:0}.script-language-select{height:23px;max-width:88px;min-width:72px;padding:2px 4px;border:1px solid #4c5362;border-radius:3px;background:#1d222c;color:#dce6f7;font-size:9px}.code-head-actions button{margin-left:0!important;padding:4px 5px!important;font-size:8px!important;white-space:nowrap}.code-head-actions .close-code{font-size:13px!important;padding:1px 6px!important}.editor-tabs #tabCoding{color:#b9ceff}
 @media(max-width:700px){.code-head{gap:4px;padding:0 4px}.code-head>div{min-width:0}.script-language-select{max-width:76px;min-width:68px}.code-head-actions button{padding:4px 3px!important;font-size:7px!important}.code-head-actions #playerTemplateBtn,.code-head-actions #pythonTemplateBtn,.code-head-actions #spanishTemplateBtn,.code-head-actions #htmlTemplateBtn{max-width:65px;overflow:hidden;text-overflow:ellipsis}}
+/* Editable, functional HUD joystick: visible in the 2D HUD canvas and during Play. */
+.hud-widget.hud-joystick{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;width:100px;height:108px;min-width:100px;min-height:108px;padding:0;background:transparent;border:0;border-radius:0;box-shadow:none;white-space:normal;touch-action:none}
+.hud-joystick-ring{width:94px;height:94px;flex:none;display:grid;place-items:center;border:2px solid #ffffff88;border-radius:50%;background:#10151c75;box-shadow:0 2px 12px #0005;touch-action:none}
+.hud-joystick-knob{width:40px;height:40px;border:2px solid #ffffffcc;border-radius:50%;background:linear-gradient(145deg,#e4e9f3,#8d99ac);box-shadow:0 2px 8px #0008;transform:translate(0,0);pointer-events:none}
+.hud-joystick-label{padding:2px 6px;border-radius:3px;background:#141820bb;color:#fff;font-size:8px;letter-spacing:1px;line-height:1.2}
+.workspace.is-2d .hud-widget.hud-joystick{border:1px dashed #ffffff50;border-radius:5px;background:#15192230}
+.workspace.game-mode .hud-widget.hud-joystick{border:0;border-radius:0;background:transparent;box-shadow:none}

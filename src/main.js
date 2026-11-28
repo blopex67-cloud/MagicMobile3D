@@ -115,6 +115,7 @@ let playStartTime = 0;
 let lastFrameTime = 0;
 let sceneSaveTimer = null;
 let activeHudDrag = null;
+let activeHudJoyPointer = null;
 function scheduleSceneSave(){clearTimeout(sceneSaveTimer);sceneSaveTimer=setTimeout(()=>{if(typeof persistScene==='function')persistScene(false);},350);}
 
 const selectionBox = new THREE.BoxHelper(new THREE.Object3D(), 0x8fb9ff);
@@ -165,7 +166,7 @@ function setJoystickFromPointer(event) {
 }
 function enableJoystick() {
   joystickEnabled = true;
-  joystickElement.classList.toggle('visible',isPlaying);
+  joystickElement.classList.toggle('visible',isPlaying&&!hudObjects.some(item=>item.type==='joystick'));
   resetJoystick();
 }
 function disableJoystick() {
@@ -205,7 +206,7 @@ function refreshList() {
   if (is2D) {
     const root = document.createElement('div'); root.className='two-d-root'; root.textContent='▾ 2D Scene'; list.append(root);
     for (const item of hudObjects) {
-      const row=document.createElement('button'); row.className=`object-row hud-tree-row${selectedHud===item?' selected':''}`; row.style.paddingLeft='18px'; row.textContent=`${item.type==='button'?'Button':item.type==='image'?'Icon':'Text'} · ${item.text||item.name}`;
+      const row=document.createElement('button'); row.className=`object-row hud-tree-row${selectedHud===item?' selected':''}`; row.style.paddingLeft='18px'; row.textContent=`${item.type==='button'?'Button':item.type==='joystick'?'Joystick':item.type==='image'?'Icon':'Text'} · ${item.text||item.name}`;
       row.onclick=()=>selectHud(item); list.append(row);
     }
     return;
@@ -239,7 +240,7 @@ function selectHud(item) {
   document.querySelectorAll('.hud-widget').forEach((node)=>node.classList.toggle('selected',node===item.element));
   $('transformInspector').style.display='none';$('materialInspector').style.display='none';$('hudInspector').style.display='block';$('scriptExports').style.display='none';$('modelAnimations').style.display='none';$('mainCameraBtn').style.display='none';$('objectScriptBtn').style.display='none';
   $('selectedName').textContent=item.name;$('hudTextValue').value=item.text||'';$('hudX').value=Number(item.x).toFixed(1);$('hudY').value=Number(item.y).toFixed(1);$('hudScale').value=item.scale||1;$('hudIconUrl').value=item.iconUrl||'';
-  $('hudIconField').style.display=item.type==='button'?'block':'none';$('hudTextField').style.display=item.type==='image'?'none':'block';
+  $('hudIconField').style.display=item.type==='button'?'block':'none';$('hudTextField').style.display=['image','joystick'].includes(item.type)?'none':'block';
   refreshList();
 }
 function parentObject(child, parent) {
@@ -269,7 +270,11 @@ function addGameCamera() {
 function renderHudWidget(item) {
   const el=item.element; if(!el)return;
   el.replaceChildren();
-  if(item.type==='image'){
+  if(item.type==='joystick'){
+    const ring=document.createElement('div');ring.className='hud-joystick-ring';
+    const knob=document.createElement('div');knob.className='hud-joystick-knob';ring.append(knob);
+    const label=document.createElement('small');label.className='hud-joystick-label';label.textContent='MOVER';el.append(ring,label);
+  } else if(item.type==='image'){
     const image=document.createElement('img');image.src=item.iconUrl||'';image.alt=item.name||'HUD icon';image.draggable=false;
     image.addEventListener('error',()=>{el.classList.add('hud-image-error');el.textContent='Icono no disponible';});
     image.addEventListener('load',()=>el.classList.remove('hud-image-error'));
@@ -296,10 +301,16 @@ function finishHudDrag(event){
 }
 function cancelHudDrag(){if(!activeHudDrag)return;const {item,move}=activeHudDrag;window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',finishHudDrag);window.removeEventListener('pointercancel',finishHudDrag);window.removeEventListener('blur',cancelHudDrag);item.element?.classList.remove('dragging');activeHudDrag=null;scheduleSceneSave();}
 function addHudWidget(type = 'text', text, iconUrl = '') {
-  const item={id:`hud-${++serial}`,name:`${type==='button'?'HUD Button':type==='image'?'HUD Image':'HUD Text'} ${serial}`,kind:'hud',type,text:text||(type==='button'?'BUTTON':'Text'),iconUrl,x:type==='button'?Math.max(4,78-(hudObjects.filter(o=>o.type==='button').length%5)*7):6,y:type==='button'?Math.max(8,82-(hudObjects.filter(o=>o.type==='button').length%5)*8):8+(hudObjects.filter(o=>o.type!=='button').length%6)*7,scale:1,element:null};
-  const el=document.createElement('div');el.className=`hud-widget${type==='button'?' hud-button':''}${type==='image'?' hud-image':''}`;el.dataset.hudId=item.id;el.dataset.hud='true';item.element=el;renderHudWidget(item);
+  const item={id:`hud-${++serial}`,name:`${type==='button'?'HUD Button':type==='joystick'?'HUD Joystick':type==='image'?'HUD Image':'HUD Text'} ${serial}`,kind:'hud',type,text:text||(type==='button'?'BUTTON':type==='joystick'?'':'Text'),iconUrl,x:type==='joystick'?6:type==='button'?Math.max(4,78-(hudObjects.filter(o=>o.type==='button').length%5)*7):6,y:type==='joystick'?66:type==='button'?Math.max(8,82-(hudObjects.filter(o=>o.type==='button').length%5)*8):8+(hudObjects.filter(o=>o.type!=='button').length%6)*7,scale:1,element:null};
+  const el=document.createElement('div');el.className=`hud-widget${type==='button'?' hud-button':''}${type==='image'?' hud-image':''}${type==='joystick'?' hud-joystick':''}`;el.dataset.hudId=item.id;el.dataset.hud='true';item.element=el;renderHudWidget(item);
   if(type==='button')el.addEventListener('click',()=>{if(!isPlaying)return;for(const fn of(hudClickCallbacks.get(item.text)||[])){try{fn(item);}catch(error){console.error('HUD click callback error',error);}}});
+  let hudJoystickPointerId=null;
+  const moveHudJoystick=(event)=>{const ring=el.querySelector('.hud-joystick-ring');if(!ring)return;const rect=ring.getBoundingClientRect();const maxRadius=rect.width*0.31;let dx=event.clientX-(rect.left+rect.width/2),dy=event.clientY-(rect.top+rect.height/2);const length=Math.hypot(dx,dy);if(length>maxRadius){dx=dx/length*maxRadius;dy=dy/length*maxRadius;}joystickState.x=dx/maxRadius;joystickState.y=dy/maxRadius;joystickState.active=Math.hypot(dx,dy)>2;const knob=el.querySelector('.hud-joystick-knob');if(knob)knob.style.transform=`translate(${dx}px,${dy}px)`;};
+  const releaseHudJoystick=(event)=>{if(hudJoystickPointerId!==event.pointerId)return;hudJoystickPointerId=null;joystickState.x=0;joystickState.y=0;joystickState.active=false;const knob=el.querySelector('.hud-joystick-knob');if(knob)knob.style.transform='translate(0px,0px)';};
+  el.addEventListener('pointermove',event=>{if(type==='joystick'&&isPlaying&&event.pointerId===hudJoystickPointerId){event.preventDefault();moveHudJoystick(event);}});
+  el.addEventListener('pointerup',releaseHudJoystick);el.addEventListener('pointercancel',releaseHudJoystick);el.addEventListener('lostpointercapture',releaseHudJoystick);
   el.addEventListener('pointerdown',(event)=>{
+    if(type==='joystick'&&isPlaying&&event.button===0){event.preventDefault();event.stopPropagation();hudJoystickPointerId=event.pointerId;el.setPointerCapture?.(event.pointerId);joystickEnabled=true;moveHudJoystick(event);return;}
     if(!is2D||isPlaying||event.button!==0)return;
     event.preventDefault();event.stopPropagation();selectHud(item);el.classList.add('dragging');
     const rect=$('viewport').getBoundingClientRect();const startX=event.clientX,startY=event.clientY,startLeft=item.x,startTop=item.y;
@@ -312,7 +323,7 @@ function addHudWidget(type = 'text', text, iconUrl = '') {
 }
 function refreshHudVisibility() {
   const visible=(is2D||isPlaying);const canvas=$('hudCanvas');canvas.style.display=visible?'block':'none';canvas.style.pointerEvents=is2D?'auto':'none';
-  $('touchJoystick').style.display=isPlaying&&joystickEnabled?'flex':'none';
+  const legacyJoystickVisible=isPlaying&&joystickEnabled&&!hudObjects.some(item=>item.type==='joystick');$('touchJoystick').style.display=legacyJoystickVisible?'flex':'none';$('touchJoystick').classList.toggle('visible',legacyJoystickVisible);
   for(const item of hudObjects)if(item.element){item.element.style.display=visible?'':'none';item.element.style.zIndex=selectedHud===item&&is2D?'3':'1';}
   const empty=$('hudEmptyState');if(empty)empty.style.display=is2D&&hudObjects.length===0?'grid':'none';
   if(typeof refreshHtmlUiVisibility==='function')refreshHtmlUiVisibility();
@@ -563,7 +574,7 @@ function restoreScene() {
       else if(saved.kind==='particles'){const data=createParticleNodeData(saved.particles?.count||80,saved.particles?.speed??1,saved.particles?.size??0.08,saved.particles?.color||'#ffbb55');object=new THREE.Points(data.geometry,new THREE.PointsMaterial({color:data.config.color,size:data.config.size,transparent:true,opacity:0.9,depthWrite:false,sizeAttenuation:true}));object.name=saved.name||'GPUParticles3D';object.userData.kind='particles';object.userData.particles=data.config;object.frustumCulled=false;scene.add(object);objects.push(object);}
       else if (saved.kind === 'camera') { object = addGameCamera(); }
       else if (saved.kind === 'light') { object = addPointLight(); }
-      else if (saved.kind === 'hud') { addHudWidget(saved.type, saved.text, saved.iconUrl); const h=hudObjects[hudObjects.length-1]; h.x=saved.x;h.y=saved.y;h.name=saved.name;h.element.style.left=`${h.x}%`;h.element.style.top=`${h.y}%`; continue; }
+      else if (saved.kind === 'hud') { addHudWidget(saved.type, saved.text, saved.iconUrl); const h=hudObjects[hudObjects.length-1]; h.x=saved.x??h.x;h.y=saved.y??h.y;h.scale=saved.scale||1;h.name=saved.name||h.name;renderHudWidget(h); continue; }
       else if (saved.kind === '2d') {
         object = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: saved.color ?? 0x7d91ff, side: THREE.DoubleSide }));
         object.userData.kind = '2d';
@@ -674,6 +685,7 @@ function addPointLight() {
 $('assetLight').onclick = () => {ensure3DMode();addPointLight();};
 $('assetHudText').onclick = () => { if(!is2D) enter2D(); addHudWidget('text','SCORE: 0'); refreshList(); };
 $('assetHudButton').onclick = () => { if(!is2D) enter2D(); addHudWidget('button','START'); refreshList(); };
+$('assetHudJoystick').onclick = () => { if(!is2D) enter2D(); if(hudObjects.some(item=>item.type==='joystick')){toast('Ya hay un joystick HUD; selecciónalo en la jerarquía');return;} addHudWidget('joystick'); refreshList(); toast('Joystick HUD añadido: arrástralo para colocarlo'); };
 $('assetWebIcon').onclick = () => { const raw=window.prompt('URL HTTPS directa del icono para el botón del HUD:','https://'); if(!raw)return; let url;try{url=new URL(raw.trim());}catch{toast('Pega una URL HTTPS válida');return;} if(url.protocol!=='https:'||!url.hostname){toast('Usa una URL HTTPS válida');return;} if(!is2D)enter2D(); const label=window.prompt('Texto del botón:','BUTTON')||'BUTTON'; addHudWidget('button',label,url.href); refreshHudVisibility(); };
 $('hudTextValue').oninput=()=>{if(!selectedHud)return;selectedHud.text=$('hudTextValue').value;renderHudWidget(selectedHud);refreshList();scheduleSceneSave();};
 $('hudX').onchange=()=>{if(!selectedHud)return;clampHudPosition(selectedHud,Number($('hudX').value)||0,selectedHud.y);scheduleSceneSave();};
@@ -752,7 +764,7 @@ renderer.domElement.addEventListener('pointerup', (event) => {
 
 function persistScene(showToast=true) {
   try {
-    const data = { version: 13, environment: currentEnvironmentKey, worldSettings, htmlUi:htmlUiSource, objects: objects.filter((object) => ['box','sphere','plane','cylinder','cone','torus','2d','model','camera','light','worldEnvironment','sound','particles'].includes(object.userData.kind)).map((object) => ({ name: object.name, kind: object.userData.kind, position: object.position.toArray(), rotation: object.rotation.toArray(), scale: object.scale.toArray(), color: object.material?.color?.getHex?.() ?? 0x8b91ff, script: object.userData.script || '', scriptLanguage:object.userData.scriptLanguage||'javascript',scriptVariants:object.userData.scriptVariants||{}, scriptExports:object.userData.scriptExports||{}, materialOverride:object.userData.materialOverride||null, assetId:object.userData.assetId||'', assetExt:object.userData.assetExt||'', sound:object.userData.sound||null, particles:object.userData.particles?{count:object.userData.particles.count,speed:object.userData.particles.speed,size:object.userData.particles.size,color:object.userData.particles.color}:null, worldSettings:object.userData.kind==='worldEnvironment'?object.userData.worldSettings:null, parent: objects.includes(object.parent) ? object.parent.name : null, main: !!object.userData.main, intensity: object.intensity, distance: object.distance })) , hud: hudObjects.map(({id,name,type,text,iconUrl,x,y,scale})=>({id,name,type,text,iconUrl,x,y,scale})) };
+    const data = { version: 14, environment: currentEnvironmentKey, worldSettings, htmlUi:htmlUiSource, objects: objects.filter((object) => ['box','sphere','plane','cylinder','cone','torus','2d','model','camera','light','worldEnvironment','sound','particles'].includes(object.userData.kind)).map((object) => ({ name: object.name, kind: object.userData.kind, position: object.position.toArray(), rotation: object.rotation.toArray(), scale: object.scale.toArray(), color: object.material?.color?.getHex?.() ?? 0x8b91ff, script: object.userData.script || '', scriptLanguage:object.userData.scriptLanguage||'javascript',scriptVariants:object.userData.scriptVariants||{}, scriptExports:object.userData.scriptExports||{}, materialOverride:object.userData.materialOverride||null, assetId:object.userData.assetId||'', assetExt:object.userData.assetExt||'', sound:object.userData.sound||null, particles:object.userData.particles?{count:object.userData.particles.count,speed:object.userData.particles.speed,size:object.userData.particles.size,color:object.userData.particles.color}:null, worldSettings:object.userData.kind==='worldEnvironment'?object.userData.worldSettings:null, parent: objects.includes(object.parent) ? object.parent.name : null, main: !!object.userData.main, intensity: object.intensity, distance: object.distance })) , hud: hudObjects.map(({id,name,type,text,iconUrl,x,y,scale})=>({id,name,type,text,iconUrl,x,y,scale})) };
     localStorage.setItem('magicmobile3d-scene-v8', JSON.stringify(data));
     if(showToast) toast('Escena, modelos y scripts guardados en este teléfono');
     return true;
@@ -1040,6 +1052,7 @@ async function enterPlay() {
   cancelHudDrag();
   $('codePanel').classList.remove('open');
   disableJoystick();
+  joystickEnabled=hudObjects.some(item=>item.type==='joystick');
   runtimeCallbacks = [];
   pythonRuntimeCallbacks.length=0;
   hudClickCallbacks.clear();uiActionCallbacks.clear();
