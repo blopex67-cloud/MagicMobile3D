@@ -9,7 +9,7 @@
 <body>
   <div id="app" class="editor-app">
     <header class="topbar">
-      <button id="objectsToggle" class="top-action">☷ Objetos</button>
+      <button id="objectsToggle" class="top-action">☷ Panel</button>
       <strong>MagicMobile3D</strong>
       <div class="top-spacer"></div>
       <button id="saveBtn" class="top-action">Guardar</button>
@@ -17,55 +17,50 @@
     </header>
     <nav class="editor-tabs">
       <button id="tab3d" class="editor-tab active">3D Editor</button>
-      <button id="tab2d" class="editor-tab">2D</button>
+      <button id="tab2d" class="editor-tab">2D / HUD</button>
       <button id="tabGame" class="editor-tab">Game</button>
       <button id="tabCoding" class="editor-tab">Coding</button>
     </nav>
     <main id="workspace" class="workspace">
       <aside id="drawer" class="drawer open">
-        <div class="panel-heading"><b>Objects</b></div>
-        <div id="objectList" class="object-list"></div>
-        <button id="importBtn" class="import-model">＋ Import GLB / GLTF / FBX / OBJ</button>
-        <input id="fileInput" type="file" accept=".glb,.gltf,.fbx,.obj,model/gltf-binary,model/gltf+json,application/octet-stream,text/plain" hidden />
-        <div class="add-tools">
-          <button data-add="box">＋ Cube</button>
-          <button data-add="sphere">＋ Sphere</button>
-          <button data-add="plane">＋ Plane</button>
-          <button id="addLightBtn">＋ Light</button>
-          <button id="add2DShape" class="only-2d">＋ 2D Shape</button>
+        <div class="side-tabs"><button id="objectsTab" class="side-tab active">☷ Objects</button><button id="assetsTab" class="side-tab">▧ Assets</button></div>
+        <div id="objectPane" class="side-pane active"><div class="panel-heading"><b>Hierarchy</b><small>Arrastra un objeto sobre otro para hacerlo hijo</small></div><div id="objectList" class="object-list"></div></div>
+        <div id="assetPane" class="side-pane"><div class="panel-heading"><b>Assets</b><small>Elementos para tu escena</small></div>
+          <div class="asset-category">3D MESHES</div>
+          <button class="asset-item" data-asset="box"><span class="asset-icon">▦</span><span><b>Cube</b><small>Mesh 3D</small></span></button>
+          <button class="asset-item" data-asset="sphere"><span class="asset-icon">◉</span><span><b>Sphere</b><small>Mesh 3D</small></span></button>
+          <button class="asset-item" data-asset="plane"><span class="asset-icon">▱</span><span><b>Plane</b><small>Mesh 3D</small></span></button>
+          <button id="assetImport" class="asset-item"><span class="asset-icon">⇧</span><span><b>Import Model</b><small>GLB · GLTF · FBX · OBJ</small></span></button>
+          <div class="asset-category">LIGHTS & CAMERA</div>
+          <button id="assetLight" class="asset-item"><span class="asset-icon">☼</span><span><b>Point Light</b><small>Iluminación</small></span></button>
+          <button id="assetCamera" class="asset-item"><span class="asset-icon">▣</span><span><b>Game Camera</b><small>Vista de Play</small></span></button>
+          <div class="asset-category">2D / HUD</div>
+          <button id="assetHudText" class="asset-item"><span class="asset-icon">T</span><span><b>HUD Text</b><small>Texto de juego</small></span></button>
+          <button id="assetHudButton" class="asset-item"><span class="asset-icon">▭</span><span><b>HUD Button</b><small>Botón de juego</small></span></button>
+          <div class="asset-category">ICON LIBRARY</div>
+          <div class="icon-library"><button data-icon="★">★</button><button data-icon="❤">♥</button><button data-icon="⚙">⚙</button><button data-icon="☰">☰</button><button data-icon="⌂">⌂</button><button data-icon="＋">＋</button></div>
+          <button id="assetWebIcon" class="asset-item"><span class="asset-icon">↗</span><span><b>Icono desde Internet</b><small>URL de imagen o SVG</small></span></button>
+          <small class="asset-note">Iconos integrados y recursos web para tu HUD.</small>
         </div>
+        <input id="fileInput" type="file" accept=".glb,.gltf,.fbx,.obj,model/gltf-binary,model/gltf+json,application/octet-stream,text/plain" hidden />
       </aside>
       <section id="viewport" class="viewport">
-        <div id="loading">Iniciando visor 3D…</div>
-        <div id="viewportToolbar" class="viewport-toolbar">
-          <button id="moveTool" class="tool-selected" aria-label="Mover">✥</button>
-          <button id="rotateTool" aria-label="Rotar">⟳</button>
-          <button id="scaleTool" aria-label="Escalar">⤢</button>
-          <button id="focusTool" aria-label="Enfocar selección">◎</button>
-        </div>
+        <div id="loading">Iniciando editor…</div>
+        <div id="viewportToolbar" class="viewport-toolbar"><button id="moveTool" class="tool-selected" aria-label="Mover">✥</button><button id="rotateTool" aria-label="Rotar">⟳</button><button id="scaleTool" aria-label="Escalar">⤢</button><button id="focusTool" aria-label="Enfocar">◎</button></div>
         <div id="viewerHint">Arrastra para orbitar · pellizca para acercar</div>
         <div id="axis" aria-hidden="true">X <i>●</i> Y <em>●</em> Z <b>●</b></div>
         <div id="viewLabel" class="view-label">Scene View</div>
-        <section id="codePanel" class="code-panel">
-          <div class="code-head"><b id="scriptTarget">JavaScript · selecciona un objeto</b><div><button id="playerTemplateBtn" class="template-code">＋ Player + joystick</button><button id="runCodeBtn" class="run-code">▶ Ejecutar</button><button id="closeCodeBtn" class="close-code">×</button></div></div>
-          <textarea id="codeEditor" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="// Escribe JavaScript para el objeto seleccionado\n// API: api.addCube(nombre), api.move(x,y,z), api.setColor(hex), api.log(texto)"></textarea>
-          <div id="codeOutput" class="code-output">El script se guarda en el objeto seleccionado.</div>
-        </section>
+        <div id="hudCanvas" class="hud-canvas" aria-label="Canvas del HUD"></div>
+        <section id="codePanel" class="code-panel"><div class="code-head"><b id="scriptTarget">JavaScript · selecciona un objeto</b><div><button id="playerTemplateBtn" class="template-code">＋ Player + joystick</button><button id="runCodeBtn" class="run-code">▶ Ejecutar</button><button id="closeCodeBtn" class="close-code">×</button></div></div><textarea id="codeEditor" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="// Escribe JavaScript para el objeto seleccionado"></textarea><div id="codeOutput" class="code-output">El script se guarda en el objeto seleccionado.</div></section>
         <div id="gameOverlay" class="game-overlay"><button id="stopPlayBtn">■ Salir de Play</button><span>Vista de juego</span></div>
         <div id="touchJoystick" class="touch-joystick" aria-label="Joystick virtual"><div class="joystick-ring"><div id="joystickKnob" class="joystick-knob"></div></div><small>MOVER</small></div>
       </section>
-      <aside id="inspector" class="inspector open">
-        <div class="panel-heading"><b id="selectedName">Properties</b></div>
-        <div class="inspector-section"><b>Transform</b>
-          <label>Position</label><div class="vector-row"><span>X</span><input id="posX" type="number" step="0.1"/><span>Y</span><input id="posY" type="number" step="0.1"/><span>Z</span><input id="posZ" type="number" step="0.1"/></div>
-          <label>Rotation °</label><div class="vector-row"><span>X</span><input id="rotX" type="number" step="5"/><span>Y</span><input id="rotY" type="number" step="5"/><span>Z</span><input id="rotZ" type="number" step="5"/></div>
-          <label>Scale</label><div class="vector-row"><span>X</span><input id="scaleX" type="number" step="0.1"/><span>Y</span><input id="scaleY" type="number" step="0.1"/><span>Z</span><input id="scaleZ" type="number" step="0.1"/></div>
-        </div>
-        <button id="objectScriptBtn" class="script-object-btn">{ } JavaScript de este objeto</button>
-        <button id="deleteBtn" class="danger-btn">Eliminar objeto</button>
+      <aside id="inspector" class="inspector open"><div class="panel-heading"><b id="selectedName">Properties</b></div>
+        <div class="inspector-section"><b>Transform</b><label>Position</label><div class="vector-row"><span>X</span><input id="posX" type="number" step="0.1"/><span>Y</span><input id="posY" type="number" step="0.1"/><span>Z</span><input id="posZ" type="number" step="0.1"/></div><label>Rotation °</label><div class="vector-row"><span>X</span><input id="rotX" type="number" step="5"/><span>Y</span><input id="rotY" type="number" step="5"/><span>Z</span><input id="rotZ" type="number" step="5"/></div><label>Scale</label><div class="vector-row"><span>X</span><input id="scaleX" type="number" step="0.1"/><span>Y</span><input id="scaleY" type="number" step="0.1"/><span>Z</span><input id="scaleZ" type="number" step="0.1"/></div></div>
+        <button id="mainCameraBtn" class="script-object-btn" style="display:none">◎ Usar como cámara de juego</button><button id="objectScriptBtn" class="script-object-btn">{ } JavaScript de este objeto</button><button id="deleteBtn" class="danger-btn">Eliminar objeto</button>
       </aside>
     </main>
-    <footer class="statusbar"><span id="statusText">Escena lista</span><span id="modeStatus">Modo 3D</span></footer>
+    <footer class="statusbar"><span id="statusText">Escena vacía · cuadrícula lista</span><span id="modeStatus">Modo 3D</span></footer>
     <div id="toast" role="status"></div>
   </div>
   <script type="module" src="/src/main.js"></script>

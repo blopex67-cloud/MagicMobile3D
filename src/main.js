@@ -9,13 +9,14 @@ import './style.css';
 const $ = (id) => document.getElementById(id);
 const viewport = $('viewport');
 try {
+  document.addEventListener('deviceready', () => { window.AndroidFullScreen?.immersiveMode?.(()=>{},()=>{}); });
   window.screen?.orientation?.lock?.('landscape').catch(() => {});
   window.cordova?.plugins?.screenOrientation?.setOrientation?.('landscape');
 } catch (error) { console.info('Landscape lock is configured in Android.', error); }
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x7ba4d3);
-scene.fog = new THREE.Fog(0x7ba4d3, 25, 75);
+scene.background = new THREE.Color(0x202329);
+scene.fog = new THREE.Fog(0x202329, 25, 75);
 const camera3D = new THREE.PerspectiveCamera(48, 1, 0.1, 500);
 camera3D.position.set(6.3, 4.4, 7.5);
 let camera = camera3D;
@@ -25,7 +26,7 @@ let transformControls;
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.setClearColor(0x7ba4d3, 1);
+renderer.setClearColor(0x202329, 1);
 renderer.domElement.setAttribute('aria-label', 'Visor de escenas 2D y 3D');
 viewport.appendChild(renderer.domElement);
 
@@ -34,16 +35,11 @@ scene.add(hemisphere);
 const sun = new THREE.DirectionalLight(0xfff1d8, 3.1);
 sun.position.set(4, 8, 5);
 scene.add(sun);
-const floor = new THREE.Mesh(new THREE.PlaneGeometry(28, 20), new THREE.MeshStandardMaterial({ color: 0x111216, roughness: 0.96 }));
-floor.name = 'Ground';
-floor.rotation.x = -Math.PI / 2;
-floor.position.y = -0.035;
-scene.add(floor);
 const grid3D = new THREE.GridHelper(24, 24, 0xa1a8b4, 0x51565f);
 grid3D.position.y = -0.02;
 scene.add(grid3D);
 const axes3D = new THREE.AxesHelper(1.4);
-scene.add(axes3D);
+axes3D.visible = false;
 const grid2D = new THREE.GridHelper(30, 30, 0x8191ae, 0x515d70);
 grid2D.rotation.x = Math.PI / 2;
 grid2D.position.z = -0.04;
@@ -63,6 +59,11 @@ const joystickState = { x: 0, y: 0, active: false };
 const joystickElement = $('touchJoystick');
 const joystickKnob = $('joystickKnob');
 let joystickPointerId = null;
+let selectedHud = null;
+const hudObjects = [];
+const hudClickCallbacks = new Map();
+let draggedObject = null;
+let playCamera = null;
 let playStartTime = 0;
 let lastFrameTime = 0;
 
@@ -151,15 +152,81 @@ function refreshList() {
   const list = $('objectList');
   if (!list) return;
   list.replaceChildren();
-  for (const object of objects) {
+  const draw = (object, depth = 0) => {
     const button = document.createElement('button');
     button.className = `object-row${selected === object ? ' selected' : ''}`;
-    const glyph = object.userData.kind === 'light' ? '☼' : object.userData.kind === 'camera' ? '▣' : object.userData.kind === 'model' ? '◉' : object.userData.kind === '2d' ? '▱' : '◈';
-    button.textContent = `${glyph}  ${object.name || 'Object'}${object.userData.script ? '  { }' : ''}`;
+    button.dataset.kind = object.userData.kind || 'object';
+    button.style.paddingLeft = `${5 + depth * 12}px`;
+    button.draggable = true;
+    button.textContent = `${object.name || 'Object'}${object.userData.script ? '  { }' : ''}`;
     button.onclick = () => { choose(object); $('inspector').classList.add('open'); };
+    button._sceneObject = object;
+    let touchStart = null;
+    button.addEventListener('pointerdown', (event) => { if (event.pointerType === 'touch' || event.pointerType === 'pen') { touchStart = { x:event.clientX, y:event.clientY, id:event.pointerId }; button.setPointerCapture?.(event.pointerId); draggedObject = null; } });
+    button.addEventListener('pointermove', (event) => { if (!touchStart || touchStart.id !== event.pointerId) return; if (Math.hypot(event.clientX-touchStart.x,event.clientY-touchStart.y)>14) { draggedObject=object; event.preventDefault(); const over=document.elementFromPoint(event.clientX,event.clientY)?.closest('.object-row'); document.querySelectorAll('.object-row').forEach((row)=>row.classList.toggle('drag-over',row===over&&row._sceneObject!==object)); } });
+    button.addEventListener('pointerup', (event) => { if (!touchStart || touchStart.id !== event.pointerId) return; if (draggedObject) { const over=document.elementFromPoint(event.clientX,event.clientY)?.closest('.object-row'); if(over?._sceneObject) parentObject(draggedObject,over._sceneObject); document.querySelectorAll('.object-row').forEach((row)=>row.classList.remove('drag-over')); event.preventDefault(); } touchStart=null;draggedObject=null; });
+    button.addEventListener('pointercancel', () => { touchStart=null;draggedObject=null;document.querySelectorAll('.object-row').forEach((row)=>row.classList.remove('drag-over')); });
+    button.addEventListener('dragstart', () => { draggedObject = object; });
+    button.addEventListener('dragover', (event) => { if (draggedObject && draggedObject !== object) { event.preventDefault(); button.classList.add('drag-over'); } });
+    button.addEventListener('dragleave', () => button.classList.remove('drag-over'));
+    button.addEventListener('drop', (event) => { event.preventDefault(); button.classList.remove('drag-over'); if (draggedObject && draggedObject !== object) parentObject(draggedObject, object); draggedObject = null; });
     list.append(button);
-  }
+    for (const child of object.children.filter((item) => objects.includes(item))) draw(child, depth + 1);
+  };
+  for (const object of objects.filter((item) => !objects.includes(item.parent))) draw(object);
 }
+function parentObject(child, parent) {
+  if (!child || !parent || child === parent || child.userData.kind === 'hud' || parent.userData.kind === 'hud') return;
+  let ancestor = parent;
+  while (ancestor) { if (ancestor === child) { toast('No se puede crear una jerarquía circular'); return; } ancestor = ancestor.parent; }
+  parent.attach(child);
+  refreshList();
+  choose(child);
+  toast(`${child.name} ahora es hijo de ${parent.name}`);
+}
+function addGameCamera() {
+  const cam = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
+  cam.name = `Camera ${++serial}`;
+  cam.userData.kind = 'camera';
+  cam.userData.main = !objects.some((object) => object.userData.kind === 'camera');
+  cam.position.set(0, 2.4, 5);
+  cam.lookAt(0, 0.6, 0);
+  const glyph = new THREE.Group();
+  glyph.name = 'Camera icon';
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.24, 0.22), new THREE.MeshBasicMaterial({color:0x91c6ff}));
+  const lens = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.22, 8), new THREE.MeshBasicMaterial({color:0xd7ebff}));
+  lens.rotation.x = -Math.PI / 2; lens.position.z = -0.2; glyph.add(body,lens); cam.add(glyph); cam.userData.editorGlyph = glyph;
+  scene.add(cam); objects.push(cam); choose(cam); refreshList();
+  return cam;
+}
+function addHudWidget(type = 'text', text, iconUrl = '') {
+  const item = { name: `${type === 'button' ? 'HUD Button' : type === 'image' ? 'Web Icon' : 'HUD Text'} ${++serial}`, kind: 'hud', type, text: text || (type === 'button' ? 'BUTTON' : 'Text'), iconUrl, x: type === 'button' ? 78 : 6, y: type === 'button' ? 82 : 8, element: null };
+  hudObjects.push(item);
+  const el = document.createElement('div');
+  el.className = `hud-widget${type === 'button' ? ' hud-button' : ''}${type === 'image' ? ' hud-image' : ''}`;
+  if (type === 'image') { const image=document.createElement('img');image.src=iconUrl;image.alt='HUD icon';el.append(image); } else el.textContent = item.text;
+  el.style.left = `${item.x}%`; el.style.top = `${item.y}%`;
+  el.dataset.hud = 'true';
+  if(type==='button') el.addEventListener('click',()=>{ if(!isPlaying) return; for(const fn of (hudClickCallbacks.get(item.text)||[])) { try{fn(item);}catch(error){console.error('HUD click callback error',error);} } });
+  el.addEventListener('pointerdown', (event) => {
+    if (!is2D || isPlaying) return;
+    event.preventDefault(); event.stopPropagation(); selectedHud = item;
+    document.querySelectorAll('.hud-widget').forEach((node) => node.classList.toggle('selected', node === el));
+    const r = $('viewport').getBoundingClientRect();
+    const move = (e) => { item.x = THREE.MathUtils.clamp((e.clientX-r.left)/r.width*100,0,95); item.y=THREE.MathUtils.clamp((e.clientY-r.top)/r.height*100,0,92); el.style.left=`${item.x}%`;el.style.top=`${item.y}%`; };
+    const end=()=>{window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',end);};
+    window.addEventListener('pointermove',move);window.addEventListener('pointerup',end,{once:true});
+  });
+  $('hudCanvas').append(el); item.element = el;
+  if (!is2D && !isPlaying) toast('HUD añadido: abre 2D / HUD para colocarlo');
+  return item;
+}
+function refreshHudVisibility() {
+  $('hudCanvas').style.display = (is2D || isPlaying) && hudObjects.length ? 'block' : 'none';
+  for (const item of hudObjects) if (item.element) item.element.style.display = (is2D || isPlaying) ? '' : 'none';
+}
+function parentAndRefresh() { refreshList(); }
+
 function updateInspector() {
   if (!selected) return;
   $('selectedName').textContent = selected.name || 'Object';
@@ -169,11 +236,14 @@ function updateInspector() {
   selectionBox.setFromObject(selected);
 }
 function choose(object) {
+  selectedHud = null;
+  document.querySelectorAll('.hud-widget').forEach((node) => node.classList.remove('selected'));
   selected = object;
   refreshList();
   if (!object) {
     transformControls?.detach();
     selectionBox.visible = false;
+    $('mainCameraBtn').style.display = 'none';
     $('selectedName').textContent = 'Properties';
     $('scriptTarget').textContent = 'JavaScript · selecciona un objeto';
     $('codeEditor').value = '';
@@ -181,6 +251,8 @@ function choose(object) {
     return;
   }
   $('codeEditor').disabled = false;
+  $('mainCameraBtn').style.display = object.userData.kind === 'camera' ? 'block' : 'none';
+  $('mainCameraBtn').textContent = object.userData.main ? '✓ Cámara de juego principal' : '◎ Usar como cámara de juego';
   updateInspector();
   $('scriptTarget').textContent = `JavaScript · ${object.name || 'Object'}`;
   $('codeEditor').value = object.userData.script || '';
@@ -205,27 +277,6 @@ function addPrimitive(kind = 'box', name) {
   choose(object);
   return object;
 }
-function add2DShape() {
-  const object = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.0), new THREE.MeshBasicMaterial({ color: 0x7d91ff, side: THREE.DoubleSide }));
-  object.name = `2D Shape ${++serial}`;
-  object.userData.kind = '2d';
-  object.position.set(0, 0, 0.05);
-  scene.add(object);
-  objects.push(object);
-  choose(object);
-  return object;
-}
-function addMarker(kind, name, position, color) {
-  const marker = new THREE.Group();
-  marker.name = name;
-  marker.userData.kind = kind;
-  marker.position.set(...position);
-  const geometry = kind === 'light' ? new THREE.SphereGeometry(0.14, 14, 8) : new THREE.BoxGeometry(0.28, 0.18, 0.18);
-  marker.add(new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color })));
-  scene.add(marker);
-  objects.push(marker);
-  return marker;
-}
 function setTool(mode) {
   activeTool = mode;
   transformControls.setMode(mode);
@@ -240,6 +291,7 @@ function updateModeUI() {
   $('viewLabel').textContent = isPlaying ? 'Game View' : (is2D ? '2D Scene View' : 'Scene View');
   $('viewerHint').textContent = is2D ? 'Vista 2D · pellizca para zoom' : 'Arrastra para orbitar · pellizca para acercar';
   $('axis').style.display = isPlaying || is2D ? 'none' : '';
+  refreshHudVisibility();
 }
 function disposeControls() {
   transformControls?.detach();
@@ -261,7 +313,6 @@ function enter2D() {
   camera = camera2D;
   grid3D.visible = false;
   axes3D.visible = false;
-  floor.visible = false;
   grid2D.visible = true;
   bindControls();
   updateModeUI();
@@ -279,8 +330,7 @@ function exit2D() {
     camera.quaternion.copy(savedEditorView.quaternion);
   }
   grid3D.visible = true;
-  axes3D.visible = true;
-  floor.visible = true;
+  axes3D.visible = false;
   grid2D.visible = false;
   bindControls();
   if (savedEditorView) controls.target.copy(savedEditorView.target);
@@ -291,20 +341,20 @@ function exit2D() {
   resize();
 }
 
-// Empty, editable starter scene: no car.
-const starterCube = addPrimitive('box', 'Cube');
-starterCube.position.set(0, 0.45, 0);
-addMarker('camera', 'Camera', [-2.2, 1.2, 2.2], 0xc4d1e6);
-addMarker('light', 'Sun Light', [2.2, 1.7, -1.8], 0xffda78);
+// New project starts empty; only the editor grid is visible.
 function restoreScene() {
   try {
-    const data = JSON.parse(localStorage.getItem('magicmobile3d-scene') || 'null');
-    if (!Array.isArray(data?.objects) || !data.objects.length) return false;
+    const data = JSON.parse(localStorage.getItem('magicmobile3d-scene-v7') || 'null');
+    if (!Array.isArray(data?.objects)) return false;
     for (const object of [...objects]) scene.remove(object);
     objects.length = 0;
+    const parentLinks = [];
     for (const saved of data.objects) {
       let object;
-      if (saved.kind === '2d') {
+      if (saved.kind === 'camera') { object = addGameCamera(); }
+      else if (saved.kind === 'light') { object = addPointLight(); }
+      else if (saved.kind === 'hud') { addHudWidget(saved.type, saved.text, saved.iconUrl); const h=hudObjects[hudObjects.length-1]; h.x=saved.x;h.y=saved.y;h.name=saved.name;h.element.style.left=`${h.x}%`;h.element.style.top=`${h.y}%`; continue; }
+      else if (saved.kind === '2d') {
         object = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: saved.color ?? 0x7d91ff, side: THREE.DoubleSide }));
         object.userData.kind = '2d';
         scene.add(object); objects.push(object);
@@ -316,25 +366,39 @@ function restoreScene() {
       if (saved.scale) object.scale.fromArray(saved.scale);
       if (saved.color !== undefined && object.material?.color) object.material.color.setHex(saved.color);
       object.userData.script = saved.script || '';
+      if(saved.parent) parentLinks.push([object,saved.parent]);
+      if(saved.main) object.userData.main=true;
     }
-    return objects.length > 0;
+    for(const [child,parentName] of parentLinks){const parent=objects.find(o=>o.name===parentName);if(parent)parent.add(child);}
+    for (const h of (data.hud || [])) { const item=addHudWidget(h.type,h.text,h.iconUrl); item.name=h.name||item.name;item.x=h.x??item.x;item.y=h.y??item.y;item.element.style.left=`${item.x}%`;item.element.style.top=`${item.y}%`; }
+    refreshHudVisibility();
+    return true;
   } catch (error) { console.warn('Could not restore scene', error); return false; }
 }
-if (restoreScene()) choose(objects[0]); else choose(starterCube);
+if (restoreScene()) choose(objects[0] || null); else choose(null);
 
 $('objectsToggle').onclick = () => $('drawer').classList.toggle('open');
-for (const button of document.querySelectorAll('[data-add="box"]')) button.onclick = () => addPrimitive('box');
-for (const button of document.querySelectorAll('[data-add="sphere"]')) button.onclick = () => addPrimitive('sphere');
-for (const button of document.querySelectorAll('[data-add="plane"]')) button.onclick = () => addPrimitive('plane');
-$('add2DShape').onclick = () => { if (!is2D) enter2D(); add2DShape(); };
-$('addLightBtn').onclick = () => {
+$('objectsTab').onclick = () => { $('objectsTab').classList.add('active');$('assetsTab').classList.remove('active');$('objectPane').classList.add('active');$('assetPane').classList.remove('active'); };
+$('assetsTab').onclick = () => { $('assetsTab').classList.add('active');$('objectsTab').classList.remove('active');$('assetPane').classList.add('active');$('objectPane').classList.remove('active'); };
+for (const button of document.querySelectorAll('[data-asset="box"]')) button.onclick = () => addPrimitive('box');
+for (const button of document.querySelectorAll('[data-asset="sphere"]')) button.onclick = () => addPrimitive('sphere');
+for (const button of document.querySelectorAll('[data-asset="plane"]')) button.onclick = () => addPrimitive('plane');
+$('assetImport').onclick = () => $('fileInput').click();
+$('assetCamera').onclick = addGameCamera;
+function addPointLight() {
   const light = new THREE.PointLight(0xffd995, 20, 13);
   light.position.set(0, 2.5, 0);
   light.name = `Point Light ${++serial}`;
   light.userData.kind = 'light';
   const marker = new THREE.Mesh(new THREE.SphereGeometry(0.12, 14, 8), new THREE.MeshBasicMaterial({ color: 0xffdf9a }));
-  light.add(marker); scene.add(light); objects.push(light); choose(light); toast('Luz añadida');
-};
+  light.add(marker); scene.add(light); objects.push(light); choose(light); toast('Luz añadida'); return light;
+}
+$('assetLight').onclick = addPointLight;
+$('assetHudText').onclick = () => { if(!is2D) enter2D(); addHudWidget('text','SCORE: 0'); };
+$('assetHudButton').onclick = () => { if(!is2D) enter2D(); addHudWidget('button','START'); };
+$('assetWebIcon').onclick = () => { const url=window.prompt('Pega la URL directa de una imagen o icono SVG:','https://'); if(url && /^https:\/\//i.test(url)) { const h=addHudWidget('image','',url); if(!is2D) enter2D(); refreshHudVisibility(); } else if(url) toast('Usa una URL HTTPS directa de imagen o SVG'); };
+for (const iconButton of document.querySelectorAll('[data-icon]')) iconButton.onclick = () => addHudWidget('text',iconButton.dataset.icon);
+
 $('moveTool').dataset.mode = 'translate';
 $('rotateTool').dataset.mode = 'rotate';
 $('scaleTool').dataset.mode = 'scale';
@@ -357,13 +421,14 @@ for (const [id, axis] of [['posX','x'],['posY','y'],['posZ','z']]) $(id).onchang
 for (const [id, axis] of [['rotX','x'],['rotY','y'],['rotZ','z']]) $(id).onchange = (event) => { if (selected) { selected.rotation[axis] = THREE.MathUtils.degToRad(Number(event.target.value) || 0); selectionBox.update(); } };
 for (const [id, axis] of [['scaleX','x'],['scaleY','y'],['scaleZ','z']]) $(id).onchange = (event) => { if (selected) { selected.scale[axis] = Math.max(0.01, Number(event.target.value) || 0.01); selectionBox.update(); } };
 $('deleteBtn').onclick = () => {
-  if (!selected || ['light','camera'].includes(selected.userData.kind)) { toast('Selecciona un objeto para eliminarlo'); return; }
-  transformControls.detach(); scene.remove(selected); objects.splice(objects.indexOf(selected), 1);
+  if (selectedHud && is2D) { selectedHud.element.remove(); hudObjects.splice(hudObjects.indexOf(selectedHud),1); selectedHud=null; refreshHudVisibility(); toast('Elemento HUD eliminado'); return; }
+  if (!selected) { toast('Selecciona un objeto para eliminarlo'); return; }
+  transformControls.detach(); for(const child of [...selected.children]) scene.attach(child); scene.remove(selected); objects.splice(objects.indexOf(selected), 1);
   selected = null; selectionBox.visible = false; $('selectedName').textContent = 'Properties'; refreshList(); toast('Objeto eliminado');
 };
 
 // Import GLB, GLTF, FBX and OBJ. FBX/OBJ are parsed from the chosen file; GLB is recommended for portable assets.
-$('importBtn').onclick = () => $('fileInput').click();
+$('assetImport').onclick = () => $('fileInput').click();
 function normalizeImported(object, name) {
   object.name = name;
   object.userData.kind = 'model';
@@ -433,8 +498,8 @@ renderer.domElement.addEventListener('pointerup', (event) => {
 
 $('saveBtn').onclick = () => {
   try {
-    const data = { version: 6, objects: objects.filter((object) => ['box','sphere','plane','2d','model'].includes(object.userData.kind)).map((object) => ({ name: object.name, kind: object.userData.kind, position: object.position.toArray(), rotation: object.rotation.toArray(), scale: object.scale.toArray(), color: object.material?.color?.getHex?.() ?? 0x8b91ff, script: object.userData.script || '' })) };
-    localStorage.setItem('magicmobile3d-scene', JSON.stringify(data));
+    const data = { version: 7, objects: objects.filter((object) => ['box','sphere','plane','2d','model','camera','light'].includes(object.userData.kind)).map((object) => ({ name: object.name, kind: object.userData.kind, position: object.position.toArray(), rotation: object.rotation.toArray(), scale: object.scale.toArray(), color: object.material?.color?.getHex?.() ?? 0x8b91ff, script: object.userData.script || '', parent: objects.includes(object.parent) ? object.parent.name : null, main: !!object.userData.main, intensity: object.intensity, distance: object.distance })) , hud: hudObjects.map(({name,type,text,iconUrl,x,y})=>({name,type,text,iconUrl,x,y})) };
+    localStorage.setItem('magicmobile3d-scene-v7', JSON.stringify(data));
     toast('Escena y scripts guardados en este teléfono');
   } catch { toast('No se pudo guardar la escena'); }
 };
@@ -451,6 +516,10 @@ function makeScriptApi(target) {
     THREE,
     addCube: (name = 'Cube from script') => addPrimitive('box', String(name)),
     addSphere: (name = 'Sphere from script') => addPrimitive('sphere', String(name)),
+    addHudText: (text = 'HUD', x = 5, y = 5) => { const h=addHudWidget('text',String(text));h.x=Number(x);h.y=Number(y);h.element.style.left=`${h.x}%`;h.element.style.top=`${h.y}%`;refreshHudVisibility();return h; },
+    addHudButton: (text = 'BUTTON', x = 75, y = 80) => { const h=addHudWidget('button',String(text));h.x=Number(x);h.y=Number(y);h.element.style.left=`${h.x}%`;h.element.style.top=`${h.y}%`;refreshHudVisibility();return h; },
+    addHudImage: (url, x = 5, y = 5) => { const h=addHudWidget('image','',String(url));h.x=Number(x);h.y=Number(y);h.element.style.left=`${h.x}%`;h.element.style.top=`${h.y}%`;refreshHudVisibility();return h; },
+    onHudClick: (buttonText, callback) => { if(typeof callback==='function'){const key=String(buttonText);const list=hudClickCallbacks.get(key)||[];list.push(callback);hudClickCallbacks.set(key,list);} },
     move: (x = 0, y = 0, z = 0) => { target.position.set(Number(x), Number(y), Number(z)); if (selected === target) updateInspector(); },
     moveSelected: (x = 0, y = 0, z = 0) => { if (selected) { selected.position.set(Number(x), Number(y), Number(z)); updateInspector(); } },
     rotate: (x = 0, y = 0, z = 0) => target.rotation.set(THREE.MathUtils.degToRad(Number(x)), THREE.MathUtils.degToRad(Number(y)), THREE.MathUtils.degToRad(Number(z))),
@@ -474,6 +543,7 @@ async function runObjectScript(object, showOutput = true) {
     throw error;
   }
 }
+$('mainCameraBtn').onclick = () => { if(!selected || selected.userData.kind!=='camera') return; for(const o of objects) if(o.userData.kind==='camera') o.userData.main = o===selected; $('mainCameraBtn').textContent='✓ Cámara de juego principal'; refreshList(); toast(`${selected.name} será la cámara de Play`); };
 $('objectScriptBtn').onclick = () => {
   if (!selected) { toast('Selecciona un objeto primero'); return; }
   openCode();
@@ -510,17 +580,22 @@ function enterPlay() {
   $('codePanel').classList.remove('open');
   disableJoystick();
   runtimeCallbacks = [];
+  hudClickCallbacks.clear();
   isPlaying = true;
-  savedEditorVisibility = { grid3D: grid3D.visible, grid2D: grid2D.visible, axes3D: axes3D.visible, floor: floor.visible };
+  savedEditorVisibility = { grid3D: grid3D.visible, grid2D: grid2D.visible, axes3D: axes3D.visible };
   grid3D.visible = false;
   grid2D.visible = false;
   axes3D.visible = false;
-  floor.visible = false;
   transformControls.detach();
   transformControls.getHelper().visible = false;
   selectionBox.visible = false;
   controls.enabled = false;
+  playCamera = objects.find((o) => o.userData.kind === 'camera' && o.userData.main) || objects.find((o) => o.userData.kind === 'camera') || null;
+  if(!playCamera) toast('Añade una Game Camera en Assets para jugar desde una cámara de escena');
+  for (const o of objects) if (o.userData.editorGlyph) o.userData.editorGlyph.visible = false;
   $('workspace').classList.add('game-mode');
+  $('app').classList.add('game-mode');
+  refreshHudVisibility();
   $('gameOverlay').classList.add('open');
   $('playBtn').classList.add('is-playing');
   $('playBtn').textContent = '■ Salir de Play';
@@ -538,15 +613,13 @@ function stopPlay() {
   runtimeCallbacks = [];
   disableJoystick();
   $('workspace').classList.remove('game-mode');
+  $('app').classList.remove('game-mode');
   $('gameOverlay').classList.remove('open');
   $('playBtn').classList.remove('is-playing');
   $('playBtn').textContent = '▶ Play';
-  if (savedEditorVisibility) {
-    grid3D.visible = savedEditorVisibility.grid3D;
-    grid2D.visible = savedEditorVisibility.grid2D;
-    axes3D.visible = savedEditorVisibility.axes3D;
-    floor.visible = savedEditorVisibility.floor;
-  }
+  if (savedEditorVisibility) { grid3D.visible=savedEditorVisibility.grid3D; grid2D.visible=savedEditorVisibility.grid2D; axes3D.visible=savedEditorVisibility.axes3D; }
+  for (const o of objects) if (o.userData.editorGlyph) o.userData.editorGlyph.visible = true;
+  playCamera = null; refreshHudVisibility();
   transformControls.getHelper().visible = true;
   controls.enabled = true;
   if (selected) { selectionBox.visible = true; transformControls.attach(selected); updateInspector(); }
@@ -557,7 +630,8 @@ $('playBtn').onclick = () => isPlaying ? stopPlay() : enterPlay();
 $('stopPlayBtn').onclick = stopPlay;
 $('tabGame').onclick = () => isPlaying ? stopPlay() : enterPlay();
 $('tab3d').onclick = () => { if (isPlaying) stopPlay(); if (is2D) exit2D(); $('codePanel').classList.remove('open'); };
-$('tab2d').onclick = () => { if (isPlaying) stopPlay(); if (!is2D) enter2D(); $('codePanel').classList.remove('open'); };
+$('tab2d').onclick = () => { if (isPlaying) stopPlay(); if (!is2D) enter2D(); $('codePanel').classList.remove('open'); refreshHudVisibility(); };
+$('tab3d').addEventListener('click', refreshHudVisibility);
 
 function resize() {
   const width = Math.max(1, viewport.clientWidth);
@@ -569,6 +643,7 @@ function resize() {
     camera.top = halfH; camera.bottom = -halfH;
   } else if (camera.isPerspectiveCamera) camera.aspect = width / height;
   camera.updateProjectionMatrix();
+  for(const o of objects) if(o.userData.kind==='camera'){o.aspect=width/height;o.updateProjectionMatrix();}
   renderer.setSize(width, height, false);
 }
 new ResizeObserver(resize).observe(viewport);
@@ -588,9 +663,12 @@ function animate(now = performance.now()) {
       catch (error) { console.error('onUpdate script error', error); }
     }
   }
-  renderer.render(scene, camera);
+  const renderCamera = isPlaying && playCamera ? playCamera : camera;
+  if (renderCamera !== camera) renderCamera.updateMatrixWorld(true);
+  renderer.render(scene, renderCamera);
 }
 updateModeUI();
 animate();
 refreshList();
+refreshHudVisibility();
 $('loading')?.remove();
