@@ -60,6 +60,10 @@ fin
 - Skulpt's runtime and standard library are bundled locally, so Python scripts do not need an internet connection. Skulpt is a Python 3.7-ish implementation, not CPython; some standard-library modules and native packages are not available. License is included at `public/vendor/SKULPT-LICENSE.txt`.
 - API reference and example: [PYTHON_MAGIC.md](PYTHON_MAGIC.md).
 
+## v0.16.0: more comfortable Coding and visible errors
+- Added synchronized line numbers, a larger code surface, and an expand/reduce editor button. On landscape phones, Coding uses nearly the full viewport while keeping the output console visible.
+- The console marks script errors in red, successful runs in green, and normal status/log output separately. Errors during Play are reported in the expanded console as well as a toast.
+
 ## v0.15.1: script-activated joystick display fix
 - Fixed the legacy/script-enabled joystick remaining hidden by an inline `display:none` set before the gameplay script ran. `enableJoystick()` now updates both its visibility class and inline display state.
 - The Player + joystick JavaScript and Python controller templates continue to activate the legacy joystick when no HUD joystick has been placed.
