@@ -763,21 +763,21 @@ function transpileSpanishGameScript(source){
     if(/^al actualizar:?$/i.test(line)||/^en cada fotograma:?$/i.test(line)){context='update';return;}
     if((m=line.match(/^al tocar\s+["'](.+?)["']:?$/i))){context='event';events.push({button:m[1],code:[]});return;}
     if(/^fin$/i.test(line)){context='init';return;}
-    if((m=line.match(/^velocidad\s+([0-9]+(?:\.[0-9]+)?)$/i))){speed=Number(m[1]);continue;}
+    if((m=line.match(/^velocidad\s+([0-9]+(?:\.[0-9]+)?)$/i))){speed=Number(m[1]);return;}
     let target=context==='update'?updates:context==='event'?(events[events.length-1]?.code||init):init;
-    if(/^activar joystick$/i.test(line)||/^joystick activar$/i.test(line)){init.push('api.enableJoystick();');continue;}
-    if((m=line.match(/^mover\s+([xyz])\s+con\s+(joystick\.x|joystick\.y)$/i))){updates.push(`object.position.${m[1].toLowerCase()} += api.joystick.${m[2].slice(-1)} * velocidad * delta;`);continue;}
-    if((m=line.match(/^rotar\s+([xyz])\s+(-?[0-9]+(?:\.[0-9]+)?)\s+grados?$/i))){init.push(`object.rotation.${m[1].toLowerCase()} = THREE.MathUtils.degToRad(${Number(m[2])});`);continue;}
-    if((m=line.match(/^crear\s+(cubo|esfera|cilindro|cono|toroide)(?:\s+["'](.+?)["'])?$/i))){const fn={cubo:'addCube',esfera:'addSphere',cilindro:'addCylinder',cono:'addCone',toroide:'addTorus'}[m[1].toLowerCase()];init.push(`api.${fn}(${JSON.stringify(m[2]||m[1])});`);continue;}
-    if((m=line.match(/^mostrar\s+texto\s+["'](.+?)["']\s+en\s+x\s+(\d+(?:\.\d+)?)\s+y\s+(\d+(?:\.\d+)?)$/i))){init.push(`api.addHudText(${JSON.stringify(m[1])}, ${Number(m[2])}, ${Number(m[3])});`);continue;}
-    if((m=line.match(/^reproducir animaci[oó]n\s+["'](.+?)["']$/i))){init.push(`api.playAnimation(object, ${JSON.stringify(m[1])});`);continue;}
-    if((m=line.match(/^(?:mostrar|escribir) mensaje\s+["'](.+?)["']$/i))){target.push(`api.log(${JSON.stringify(m[1])});`);continue;}
+    if(/^activar joystick$/i.test(line)||/^joystick activar$/i.test(line)){init.push('api.enableJoystick();');return;}
+    if((m=line.match(/^mover\s+([xyz])\s+con\s+(joystick\.x|joystick\.y)$/i))){updates.push(`object.position.${m[1].toLowerCase()} += api.joystick.${m[2].slice(-1)} * velocidad * delta;`);return;}
+    if((m=line.match(/^rotar\s+([xyz])\s+(-?[0-9]+(?:\.[0-9]+)?)\s+grados?$/i))){init.push(`object.rotation.${m[1].toLowerCase()} = THREE.MathUtils.degToRad(${Number(m[2])});`);return;}
+    if((m=line.match(/^crear\s+(cubo|esfera|cilindro|cono|toroide)(?:\s+["'](.+?)["'])?$/i))){const fn={cubo:'addCube',esfera:'addSphere',cilindro:'addCylinder',cono:'addCone',toroide:'addTorus'}[m[1].toLowerCase()];init.push(`api.${fn}(${JSON.stringify(m[2]||m[1])});`);return;}
+    if((m=line.match(/^mostrar\s+texto\s+["'](.+?)["']\s+en\s+x\s+(\d+(?:\.\d+)?)\s+y\s+(\d+(?:\.\d+)?)$/i))){init.push(`api.addHudText(${JSON.stringify(m[1])}, ${Number(m[2])}, ${Number(m[3])});`);return;}
+    if((m=line.match(/^reproducir animaci[oó]n\s+["'](.+?)["']$/i))){init.push(`api.playAnimation(object, ${JSON.stringify(m[1])});`);return;}
+    if((m=line.match(/^(?:mostrar|escribir) mensaje\s+["'](.+?)["']$/i))){target.push(`api.log(${JSON.stringify(m[1])});`);return;}
     errors.push(`Línea ${index+1}: no reconozco «${line}». Usa los ejemplos del panel.`);
   });
   if(errors.length)return {code:'',errors};
   const code=[`const velocidad = Number(api.exportValue('velocidad', ${speed}));`,...init];
   if(updates.length)code.push('api.onUpdate(({ object, delta }) => {',...updates.map(line=>'  '+line),'});');
-  for(const event of events){if(!event.button)continue;code.push(`api.onHudClick(${JSON.stringify(event.button)}, () => {`,...event.code.map(line=>'  '+line),'});');}
+  for(const event of events){if(!event.button)return;code.push(`api.onHudClick(${JSON.stringify(event.button)}, () => {`,...event.code.map(line=>'  '+line),'});');}
   return {code:code.join('\n'),errors:[]};
 }
 const spanishStarter=`# Controlador sencillo en Español Magic
