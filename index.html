@@ -3,38 +3,75 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#101318" />
+  <meta name="theme-color" content="#111216" />
   <title>MagicMobile3D</title>
 </head>
 <body>
-  <div id="app">
+  <div id="app" class="editor-app">
     <header class="topbar">
-      <button id="menuBtn" class="icon-btn" aria-label="Objetos">☷</button>
-      <div class="brand"><b>MagicMobile3D</b><small>Editor de escenas</small></div>
-      <button id="saveBtn" class="top-action">Guardar</button>
+      <div class="top-icons">
+        <button class="top-icon active" aria-label="Menú">▦</button>
+        <button class="top-icon" id="saveBtn" aria-label="Guardar escena">▣</button>
+        <button class="top-icon" aria-label="Crear objeto" data-add="box">⬡</button>
+        <button class="top-icon" aria-label="Assets">▤</button>
+        <button class="top-icon" aria-label="Exportar">⇩</button>
+      </div>
+      <button class="build-button">▣ <span>Proyecto móvil</span> ▾</button>
+      <div class="top-status"><span>MagicMobile3D</span><span class="quality">◉ Lite ▾</span></div>
     </header>
-    <main id="viewport"><div id="loading">Iniciando visor 3D…</div><div id="viewerHint">Arrastra para orbitar · pellizca para acercar</div></main>
-    <div id="axis" aria-hidden="true">X <i>●</i> &nbsp; Y <em>●</em> &nbsp; Z <b>●</b></div>
-    <section id="drawer" class="drawer">
-      <div class="drawer-head"><b>Escena</b><button id="closeDrawer" class="icon-btn">×</button></div>
-      <div id="objectList" class="object-list"></div>
-      <button id="importBtn" class="wide-btn">＋ Importar modelo GLB</button>
-      <input id="fileInput" type="file" accept=".glb,.gltf,model/gltf-binary,model/gltf+json" hidden />
-    </section>
-    <section id="inspector" class="inspector">
-      <div class="drawer-head"><b id="selectedName">Objeto</b><button id="closeInspector" class="icon-btn">×</button></div>
-      <label>Posición X <input id="posX" type="number" step="0.1" /></label>
-      <label>Posición Y <input id="posY" type="number" step="0.1" /></label>
-      <label>Posición Z <input id="posZ" type="number" step="0.1" /></label>
-      <button id="deleteBtn" class="danger-btn">Eliminar objeto</button>
-    </section>
-    <nav class="toolbar">
-      <button data-add="box"><span>▧</span>Cubo</button>
-      <button data-add="sphere"><span>◉</span>Esfera</button>
-      <button data-add="plane"><span>▱</span>Plano</button>
-      <button id="lightsBtn"><span>☼</span>Luz</button>
-      <button id="objectsBtn"><span>☷</span>Objetos</button>
+
+    <nav class="editor-tabs">
+      <button id="menuBtn" class="panel-tab active">Objetos</button>
+      <button class="editor-tab active">3D Editor</button>
+      <button class="editor-tab">Game</button>
+      <button class="editor-tab">Coding</button>
+      <span class="tab-spacer"></span>
+      <button class="tiny-tool" aria-label="Vista">◩</button>
+      <button class="tiny-tool" aria-label="Más">⋮</button>
+      <span class="properties-tab">Properties</span>
+      <button class="tiny-tool" aria-label="Más propiedades">⋮</button>
     </nav>
+
+    <main class="workspace">
+      <aside id="drawer" class="drawer open">
+        <div class="panel-heading"><b>Objects</b><button id="objectsBtn" class="panel-menu">⋮</button></div>
+        <div id="objectList" class="object-list"></div>
+        <button id="importBtn" class="import-model">＋ Import GLB / GLTF</button>
+        <input id="fileInput" type="file" accept=".glb,.gltf,model/gltf-binary,model/gltf+json" hidden />
+        <div class="add-tools">
+          <button data-add="box">＋ Cube</button>
+          <button data-add="sphere">＋ Sphere</button>
+          <button data-add="plane">＋ Plane</button>
+          <button id="lightsBtn">＋ Light</button>
+        </div>
+      </aside>
+
+      <section id="viewport" class="viewport">
+        <div id="loading">Iniciando visor 3D…</div>
+        <div class="viewport-toolbar"><button class="tool-selected">↖</button><button>✥</button><button>⟳</button><button>⤢</button></div>
+        <div id="viewerHint">Arrastra para orbitar · pellizca para acercar</div>
+        <div id="axis" aria-hidden="true">X <i>●</i> Y <em>●</em> Z <b>●</b></div>
+        <div class="view-label">Scene View</div>
+      </section>
+
+      <aside id="inspector" class="inspector open">
+        <div class="panel-heading"><b id="selectedName">Properties</b><button id="closeInspector" class="panel-menu">⋮</button></div>
+        <div class="inspector-section"><b>Transform</b>
+          <label>Position</label>
+          <div class="vector-row"><span>X</span><input id="posX" type="number" step="0.1"/><span>Y</span><input id="posY" type="number" step="0.1"/><span>Z</span><input id="posZ" type="number" step="0.1"/></div>
+          <label>Rotation</label><div class="vector-row"><span>X</span><input value="0" disabled/><span>Y</span><input value="0" disabled/><span>Z</span><input value="0" disabled/></div>
+          <label>Scale</label><div class="vector-row"><span>X</span><input value="1" disabled/><span>Y</span><input value="1" disabled/><span>Z</span><input value="1" disabled/></div>
+        </div>
+        <button id="deleteBtn" class="danger-btn">Eliminar objeto</button>
+      </aside>
+    </main>
+
+    <footer class="bottom-dock">
+      <button class="dock-tab active" data-dock="Files">Files</button>
+      <button class="dock-tab" data-dock="Terminal">Terminal</button>
+      <span id="dockContent">Escena actual · modelos y recursos</span>
+      <button class="tiny-tool">⛶</button><button class="tiny-tool">⋮</button>
+    </footer>
     <div id="toast" role="status"></div>
   </div>
   <script type="module" src="/src/main.js"></script>
