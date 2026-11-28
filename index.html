@@ -47,11 +47,12 @@
         <div id="axis" aria-hidden="true">X <i>●</i> Y <em>●</em> Z <b>●</b></div>
         <div id="viewLabel" class="view-label">Scene View</div>
         <section id="codePanel" class="code-panel">
-          <div class="code-head"><b id="scriptTarget">JavaScript · selecciona un objeto</b><div><button id="runCodeBtn" class="run-code">▶ Ejecutar script</button><button id="closeCodeBtn" class="close-code">×</button></div></div>
+          <div class="code-head"><b id="scriptTarget">JavaScript · selecciona un objeto</b><div><button id="playerTemplateBtn" class="template-code">＋ Player + joystick</button><button id="runCodeBtn" class="run-code">▶ Ejecutar</button><button id="closeCodeBtn" class="close-code">×</button></div></div>
           <textarea id="codeEditor" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="// Escribe JavaScript para el objeto seleccionado\n// API: api.addCube(nombre), api.move(x,y,z), api.setColor(hex), api.log(texto)"></textarea>
           <div id="codeOutput" class="code-output">El script se guarda en el objeto seleccionado.</div>
         </section>
         <div id="gameOverlay" class="game-overlay"><button id="stopPlayBtn">■ Salir de Play</button><span>Vista de juego</span></div>
+        <div id="touchJoystick" class="touch-joystick" aria-label="Joystick virtual"><div class="joystick-ring"><div id="joystickKnob" class="joystick-knob"></div></div><small>MOVER</small></div>
       </section>
       <aside id="inspector" class="inspector open">
         <div class="panel-heading"><b id="selectedName">Properties</b></div>

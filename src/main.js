@@ -58,6 +58,11 @@ let is2D = false;
 let savedEditorView = null;
 let savedEditorVisibility = null;
 let runtimeCallbacks = [];
+let joystickEnabled = false;
+const joystickState = { x: 0, y: 0, active: false };
+const joystickElement = $('touchJoystick');
+const joystickKnob = $('joystickKnob');
+let joystickPointerId = null;
 let playStartTime = 0;
 let lastFrameTime = 0;
 
@@ -85,6 +90,55 @@ function bindControls() {
   if (selected && !isPlaying) transformControls.attach(selected);
 }
 bindControls();
+
+function resetJoystick() {
+  joystickState.x = 0;
+  joystickState.y = 0;
+  joystickState.active = false;
+  joystickPointerId = null;
+  joystickKnob.style.transform = 'translate(0px, 0px)';
+}
+function setJoystickFromPointer(event) {
+  const bounds = joystickElement.querySelector('.joystick-ring').getBoundingClientRect();
+  const centerX = bounds.left + bounds.width / 2;
+  const centerY = bounds.top + bounds.height / 2;
+  const maxRadius = bounds.width * 0.31;
+  let dx = event.clientX - centerX;
+  let dy = event.clientY - centerY;
+  const length = Math.hypot(dx, dy);
+  if (length > maxRadius) { dx = dx / length * maxRadius; dy = dy / length * maxRadius; }
+  joystickState.x = dx / maxRadius;
+  joystickState.y = dy / maxRadius;
+  joystickState.active = Math.hypot(dx, dy) > 2;
+  joystickKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+}
+function enableJoystick() {
+  joystickEnabled = true;
+  joystickElement.classList.add('visible');
+  resetJoystick();
+}
+function disableJoystick() {
+  joystickEnabled = false;
+  joystickElement.classList.remove('visible');
+  resetJoystick();
+}
+joystickElement.addEventListener('pointerdown', (event) => {
+  if (!isPlaying) return;
+  event.preventDefault();
+  joystickPointerId = event.pointerId;
+  joystickElement.setPointerCapture?.(event.pointerId);
+  setJoystickFromPointer(event);
+});
+joystickElement.addEventListener('pointermove', (event) => {
+  if (event.pointerId === joystickPointerId) { event.preventDefault(); setJoystickFromPointer(event); }
+});
+function releaseJoystick(event) {
+  if (event.pointerId !== joystickPointerId) return;
+  resetJoystick();
+}
+joystickElement.addEventListener('pointerup', releaseJoystick);
+joystickElement.addEventListener('pointercancel', releaseJoystick);
+joystickElement.addEventListener('lostpointercapture', releaseJoystick);
 
 function toast(text) {
   const target = $('toast');
@@ -379,7 +433,7 @@ renderer.domElement.addEventListener('pointerup', (event) => {
 
 $('saveBtn').onclick = () => {
   try {
-    const data = { version: 5, objects: objects.filter((object) => ['box','sphere','plane','2d'].includes(object.userData.kind)).map((object) => ({ name: object.name, kind: object.userData.kind, position: object.position.toArray(), rotation: object.rotation.toArray(), scale: object.scale.toArray(), color: object.material?.color?.getHex?.() ?? 0x8b91ff, script: object.userData.script || '' })) };
+    const data = { version: 6, objects: objects.filter((object) => ['box','sphere','plane','2d','model'].includes(object.userData.kind)).map((object) => ({ name: object.name, kind: object.userData.kind, position: object.position.toArray(), rotation: object.rotation.toArray(), scale: object.scale.toArray(), color: object.material?.color?.getHex?.() ?? 0x8b91ff, script: object.userData.script || '' })) };
     localStorage.setItem('magicmobile3d-scene', JSON.stringify(data));
     toast('Escena y scripts guardados en este teléfono');
   } catch { toast('No se pudo guardar la escena'); }
@@ -402,6 +456,8 @@ function makeScriptApi(target) {
     rotate: (x = 0, y = 0, z = 0) => target.rotation.set(THREE.MathUtils.degToRad(Number(x)), THREE.MathUtils.degToRad(Number(y)), THREE.MathUtils.degToRad(Number(z))),
     setColor: (hex = 0x8b91ff) => target.traverse((child) => { if (child.isMesh && child.material?.color) child.material.color.set(hex); }),
     onUpdate: (callback) => { if (typeof callback === 'function') runtimeCallbacks.push({ target, callback }); },
+    enableJoystick,
+    joystick: joystickState,
     log: (...args) => { $('codeOutput').textContent = args.map(String).join(' '); },
   };
 }
@@ -421,6 +477,16 @@ async function runObjectScript(object, showOutput = true) {
 $('objectScriptBtn').onclick = () => {
   if (!selected) { toast('Selecciona un objeto primero'); return; }
   openCode();
+};
+const playerJoystickTemplate = `// Controlador de jugador con joystick virtual (JavaScript)\n// Asigna este script al objeto que actuará como jugador.\napi.enableJoystick();\nconst velocidad = 3.5;\napi.onUpdate(({ object, delta }) => {\n  const stick = api.joystick;\n  // Arriba en el joystick mueve hacia adelante (-Z).\n  object.position.x += stick.x * velocidad * delta;\n  object.position.z += stick.y * velocidad * delta;\n});\napi.log('Player listo: usa el joystick en Play');`;
+$('playerTemplateBtn').onclick = () => {
+  if (!selected) { toast('Selecciona primero el objeto que será el jugador'); return; }
+  selected.userData.script = playerJoystickTemplate;
+  $('codeEditor').value = playerJoystickTemplate;
+  $('scriptTarget').textContent = `JavaScript · ${selected.name}`;
+  refreshList();
+  $('codeOutput').textContent = 'Plantilla asignada a este objeto. Pulsa Play para probarla.';
+  toast('Player con joystick asignado');
 };
 function openCode() {
   if (isPlaying) stopPlay();
@@ -442,6 +508,8 @@ $('runCodeBtn').onclick = async () => {
 function enterPlay() {
   if (isPlaying) return;
   $('codePanel').classList.remove('open');
+  disableJoystick();
+  runtimeCallbacks = [];
   isPlaying = true;
   savedEditorVisibility = { grid3D: grid3D.visible, grid2D: grid2D.visible, axes3D: axes3D.visible, floor: floor.visible };
   grid3D.visible = false;
@@ -457,7 +525,6 @@ function enterPlay() {
   $('playBtn').classList.add('is-playing');
   $('playBtn').textContent = '■ Salir de Play';
   updateModeUI();
-  runtimeCallbacks = [];
   playStartTime = performance.now();
   lastFrameTime = playStartTime;
   $('statusText').textContent = 'Ejecutando scripts de la escena';
@@ -469,6 +536,7 @@ function stopPlay() {
   if (!isPlaying) return;
   isPlaying = false;
   runtimeCallbacks = [];
+  disableJoystick();
   $('workspace').classList.remove('game-mode');
   $('gameOverlay').classList.remove('open');
   $('playBtn').classList.remove('is-playing');
