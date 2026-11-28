@@ -50,6 +50,9 @@ const objects = [];
 let selected = null;
 let serial = 0;
 let activeTool = 'translate';
+let snapEnabled = false;
+let htmlMode = false;
+let htmlUiSource = '';
 let isPlaying = false;
 let is2D = false;
 let savedEditorView = null;
@@ -82,8 +85,12 @@ const originalMaterials = new WeakMap();
 const materialRevision = new WeakMap();
 let materialApplyCounter = 0;
 const PBR_SETS = {
-  aerial_rocks_02: { label: 'Aerial Rocks 02', base: '/assets/pbr/aerial_rocks_02/', maps: { color: 'diffuse.jpg', normal: 'normal.jpg', roughness: 'roughness.jpg' } },
-  concrete_floor_02: { label: 'Concrete Floor 02', base: '/assets/pbr/concrete_floor_02/', maps: { color: 'diffuse.jpg', normal: 'normal.jpg', roughness: 'roughness.jpg' } },
+  aerial_rocks_02: { label: 'Aerial Rocks 02', size: '2K', base: '/assets/pbr/aerial_rocks_02/', maps: { color: 'diffuse.jpg', normal: 'normal.jpg', roughness: 'roughness.jpg' } },
+  concrete_floor_02: { label: 'Concrete Floor 02', size: '2K', base: '/assets/pbr/concrete_floor_02/', maps: { color: 'diffuse.jpg', normal: 'normal.jpg', roughness: 'roughness.jpg' } },
+  oak_wood_planks: { label: 'Oak Wood Planks', size: '1K', base: '/assets/pbr/oak_wood_planks/', maps: { color: 'diffuse.jpg', normal: 'normal.jpg', roughness: 'roughness.jpg' } },
+  rusty_metal: { label: 'Rusty Metal', size: '1K', base: '/assets/pbr/rusty_metal/', maps: { color: 'diffuse.jpg', normal: 'normal.jpg', roughness: 'roughness.jpg' } },
+  brick_4: { label: 'Brick 4', size: '1K', base: '/assets/pbr/brick_4/', maps: { color: 'diffuse.jpg', normal: 'normal.jpg', roughness: 'roughness.jpg' } },
+  grass_ground: { label: 'Grass Ground', size: '1K', base: '/assets/pbr/grass_ground/', maps: { color: 'diffuse.jpg', normal: 'normal.jpg', roughness: 'roughness.jpg' } },
 };
 const ENVIRONMENTS = {
   brown_photostudio_02: { label: 'Warm Studio', url: '/assets/skies/brown_photostudio_02_2k.hdr' },
@@ -213,7 +220,7 @@ function refreshList() {
   for (const object of objects.filter((item) => !objects.includes(item.parent))) draw(object);
 }
 function selectHud(item) {
-  selected=null;selectedHud=item;
+  selected=null;selectedHud=item;$('duplicateObjectBtn').style.display='none';$('resetTransformBtn').style.display='none';
   transformControls.detach();selectionBox.visible=false;
   document.querySelectorAll('.hud-widget').forEach((node)=>node.classList.toggle('selected',node===item.element));
   $('transformInspector').style.display='none';$('materialInspector').style.display='none';$('hudInspector').style.display='block';$('scriptExports').style.display='none';$('modelAnimations').style.display='none';$('mainCameraBtn').style.display='none';$('objectScriptBtn').style.display='none';
@@ -376,7 +383,7 @@ function updateInspector() {
   selectionBox.setFromObject(selected);
 }
 function choose(object) {
-  selectedHud = null;
+  selectedHud = null;$('duplicateObjectBtn').style.display=object&&!is2D?'block':'none';$('resetTransformBtn').style.display=object&&!is2D?'block':'none';
   $('transformInspector').style.display='block';$('hudInspector').style.display='none';$('materialInspector').style.display='none';$('objectScriptBtn').style.display='block';$('scriptExports').style.display='none';$('modelAnimations').style.display='none';
   document.querySelectorAll('.hud-widget').forEach((node) => node.classList.remove('selected'));
   selected = object;
@@ -407,11 +414,15 @@ function addPrimitive(kind = 'box', name) {
   let color = 0x8b91ff;
   if (kind === 'sphere') { geometry = new THREE.SphereGeometry(0.55, 24, 16); color = 0xa28cff; }
   else if (kind === 'plane') { geometry = new THREE.BoxGeometry(1.6, 0.1, 1.6); color = 0x9da7b5; }
+  else if (kind === 'cylinder') { geometry = new THREE.CylinderGeometry(0.5, 0.5, 1, 24); color = 0x8b91ff; }
+  else if (kind === 'cone') { geometry = new THREE.ConeGeometry(0.55, 1, 24); color = 0x8b91ff; }
+  else if (kind === 'torus') { geometry = new THREE.TorusGeometry(0.48, 0.16, 12, 32); color = 0xa28cff; }
   else geometry = new THREE.BoxGeometry(0.9, 0.9, 0.9);
   const object = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color, roughness: 0.42, metalness: 0.08 }));
-  object.name = name || `${kind === 'sphere' ? 'Sphere' : kind === 'plane' ? 'Plane' : 'Cube'} ${++serial}`;
+  const labels={box:'Cube',sphere:'Sphere',plane:'Plane',cylinder:'Cylinder',cone:'Cone',torus:'Torus'};
+  object.name = name || `${labels[kind]||'Mesh'} ${++serial}`;
   object.userData.kind = kind;
-  object.position.set(0, kind === 'plane' ? 0.05 : 0.45, 0);
+  object.position.set(0, kind === 'plane' ? 0.05 : 0.5, 0);
   object.castShadow = true;
   object.receiveShadow = true;
   scene.add(object);
@@ -423,9 +434,23 @@ function addPrimitive(kind = 'box', name) {
 function setTool(mode) {
   activeTool = mode;
   transformControls.setMode(mode);
+  transformControls.setTranslationSnap(snapEnabled ? 0.5 : null);
   if (selected && !isPlaying) transformControls.attach(selected);
   for (const id of ['moveTool','rotateTool','scaleTool']) $(id).classList.toggle('tool-selected', $(id).dataset.mode === mode);
 }
+function toggleSnap(){snapEnabled=!snapEnabled;transformControls.setTranslationSnap(snapEnabled?0.5:null);$('snapTool').classList.toggle('tool-selected',snapEnabled);$('snapTool').title=snapEnabled?'Snap 0.5 m activo':'Ajuste a cuadrícula desactivado';toast(snapEnabled?'Ajuste a cuadrícula: 0.5 m':'Ajuste a cuadrícula desactivado');}
+function duplicateSelected(){
+  if(!selected||isPlaying||is2D){toast('Selecciona un objeto 3D para duplicar');return;}
+  let hasSkinned=false;selected.traverse(node=>{if(node.isSkinnedMesh)hasSkinned=true;});if(hasSkinned){toast('No se duplicó: este modelo usa esqueleto');return;}
+  const source=selected;if(['model','camera','light'].includes(source.userData.kind)){toast('Duplicar está disponible para mallas básicas por ahora');return;}const copy=source.clone(true);copy.name=`${source.name||'Objeto'} copia`;let n=2;while(objects.some(o=>o.name===copy.name))copy.name=`${source.name||'Objeto'} copia ${n++}`;
+  copy.traverse(node=>{if(node.isMesh){node.geometry=node.geometry?.clone?.()||node.geometry;node.material=Array.isArray(node.material)?node.material.map(m=>m?.clone?.()):node.material?.clone?.();}});
+  if(source.animations)copy.animations=source.animations;copy.position.x+=0.5;
+  if(source.parent&&source.parent!==scene)source.parent.add(copy);else scene.add(copy);
+  objects.push(copy);copy.userData.materialOverride=source.userData.materialOverride?{...source.userData.materialOverride}:null;choose(copy);scheduleSceneSave();toast('Objeto duplicado');
+}
+function resetSelectedTransform(){if(!selected||isPlaying||is2D){toast('Selecciona un objeto 3D');return;}selected.position.set(0,selected.userData.kind==='plane'?0.05:0.5,0);selected.rotation.set(0,0,0);selected.scale.set(1,1,1);updateInspector();selectionBox.update();scheduleSceneSave();toast('Transformación restablecida');}
+$('snapTool').onclick=toggleSnap;$('duplicateObjectBtn').onclick=duplicateSelected;$('resetTransformBtn').onclick=resetSelectedTransform;
+window.addEventListener('keydown',event=>{if(event.ctrlKey&&event.key.toLowerCase()==='d'&&!['INPUT','TEXTAREA'].includes(document.activeElement?.tagName)){event.preventDefault();duplicateSelected();}});
 function updateModeUI() {
   $('workspace').classList.toggle('is-2d', is2D);
   $('tab3d').classList.toggle('active', !is2D && !isPlaying);
@@ -435,6 +460,7 @@ function updateModeUI() {
   $('viewerHint').textContent = is2D ? 'Vista 2D · pellizca para zoom' : 'Arrastra para orbitar · pellizca para acercar';
   $('axis').style.display = isPlaying || is2D ? 'none' : '';
   refreshHudVisibility();
+  if(typeof refreshHtmlUiVisibility==='function')refreshHtmlUiVisibility();
 }
 function disposeControls() {
   transformControls?.detach();
@@ -506,7 +532,7 @@ function restoreScene() {
   try {
     const data = JSON.parse(localStorage.getItem('magicmobile3d-scene-v8') || 'null'); storedSceneData=data;
     if (!Array.isArray(data?.objects)) return false;
-    currentEnvironmentKey=data.environment||'none';
+    currentEnvironmentKey=data.environment||'none';htmlUiSource=data.htmlUi||'';
     for (const object of [...objects]) scene.remove(object);
     objects.length = 0;
     const parentLinks = [];
@@ -520,7 +546,7 @@ function restoreScene() {
         object = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: saved.color ?? 0x7d91ff, side: THREE.DoubleSide }));
         object.userData.kind = '2d';
         scene.add(object); objects.push(object);
-      } else if (['box','sphere','plane'].includes(saved.kind)) object = addPrimitive(saved.kind, saved.name);
+      } else if (['box','sphere','plane','cylinder','cone','torus'].includes(saved.kind)) object = addPrimitive(saved.kind, saved.name);
       else continue;
       object.name = saved.name || object.name;
       if (saved.position) object.position.fromArray(saved.position);
@@ -538,7 +564,7 @@ function restoreScene() {
   } catch (error) { console.warn('Could not restore scene', error); return false; }
 }
 if (restoreScene()) choose(objects[0] || null); else choose(null);
-setEnvironmentSky(currentEnvironmentKey,false);
+renderHtmlUi();setEnvironmentSky(currentEnvironmentKey,false);
 for(const object of objects)if(object.userData.materialOverride)applyMaterialConfig(object,object.userData.materialOverride,{save:false});
 
 $('objectsToggle').onclick = () => $('drawer').classList.toggle('open');
@@ -548,6 +574,7 @@ function ensure3DMode(){if(is2D)exit2D();}
 for (const button of document.querySelectorAll('[data-asset="box"]')) button.onclick = () => {ensure3DMode();addPrimitive('box');};
 for (const button of document.querySelectorAll('[data-asset="sphere"]')) button.onclick = () => {ensure3DMode();addPrimitive('sphere');};
 for (const button of document.querySelectorAll('[data-asset="plane"]')) button.onclick = () => {ensure3DMode();addPrimitive('plane');};
+for (const kind of ['cylinder','cone','torus']) for(const button of document.querySelectorAll(`[data-asset="${kind}"]`))button.onclick=()=>{ensure3DMode();addPrimitive(kind);};
 $('assetImport').onclick = () => {ensure3DMode();$('fileInput').click();};
 $('assetCamera').onclick = () => {ensure3DMode();addGameCamera();};
 function addPointLight() {
@@ -639,7 +666,7 @@ renderer.domElement.addEventListener('pointerup', (event) => {
 
 function persistScene(showToast=true) {
   try {
-    const data = { version: 9, environment: currentEnvironmentKey, objects: objects.filter((object) => ['box','sphere','plane','2d','model','camera','light'].includes(object.userData.kind)).map((object) => ({ name: object.name, kind: object.userData.kind, position: object.position.toArray(), rotation: object.rotation.toArray(), scale: object.scale.toArray(), color: object.material?.color?.getHex?.() ?? 0x8b91ff, script: object.userData.script || '', scriptExports:object.userData.scriptExports||{}, materialOverride:object.userData.materialOverride||null, assetId:object.userData.assetId||'', assetExt:object.userData.assetExt||'', parent: objects.includes(object.parent) ? object.parent.name : null, main: !!object.userData.main, intensity: object.intensity, distance: object.distance })) , hud: hudObjects.map(({id,name,type,text,iconUrl,x,y,scale})=>({id,name,type,text,iconUrl,x,y,scale})) };
+    const data = { version: 10, environment: currentEnvironmentKey, htmlUi:htmlUiSource, objects: objects.filter((object) => ['box','sphere','plane','cylinder','cone','torus','2d','model','camera','light'].includes(object.userData.kind)).map((object) => ({ name: object.name, kind: object.userData.kind, position: object.position.toArray(), rotation: object.rotation.toArray(), scale: object.scale.toArray(), color: object.material?.color?.getHex?.() ?? 0x8b91ff, script: object.userData.script || '', scriptExports:object.userData.scriptExports||{}, materialOverride:object.userData.materialOverride||null, assetId:object.userData.assetId||'', assetExt:object.userData.assetExt||'', parent: objects.includes(object.parent) ? object.parent.name : null, main: !!object.userData.main, intensity: object.intensity, distance: object.distance })) , hud: hudObjects.map(({id,name,type,text,iconUrl,x,y,scale})=>({id,name,type,text,iconUrl,x,y,scale})) };
     localStorage.setItem('magicmobile3d-scene-v8', JSON.stringify(data));
     if(showToast) toast('Escena, modelos y scripts guardados en este teléfono');
     return true;
@@ -648,8 +675,36 @@ function persistScene(showToast=true) {
 $('saveBtn').onclick = () => persistScene(true);
 
 // Colored JavaScript editor; textarea remains the actual editable surface.
+const htmlUiStarter=`<!-- Botones disparan eventos magicmobile:ui-action; programa la lógica del juego en JavaScript. -->
+<div style="position:absolute;top:6%;left:50%;transform:translateX(-50%);padding:16px 22px;background:#10131ddd;border:1px solid #9bb8ff;border-radius:12px;color:white;text-align:center;font-family:Arial;min-width:190px">
+  <h2 style="margin:0 0 10px">Mi juego</h2>
+  <p style="margin:0 0 12px;color:#cad4e8">Interfaz creada con HTML</p>
+  <button data-action="start" style="padding:9px 18px;background:#416fe0;color:white;border:0;border-radius:8px;font-weight:bold">JUGAR</button>
+</div>`;
+const safeHtmlTags=new Set(['DIV','SPAN','P','H1','H2','H3','STRONG','EM','SMALL','BUTTON','IMG','PROGRESS','SECTION','NAV','HR','BR']);
+const safeStyleProps=new Set(['color','background','background-color','border','border-color','border-radius','border-width','border-style','box-shadow','display','position','top','right','bottom','left','inset','width','height','min-width','max-width','min-height','max-height','padding','padding-top','padding-right','padding-bottom','padding-left','margin','margin-top','margin-right','margin-bottom','margin-left','font-family','font-size','font-weight','text-align','line-height','opacity','gap','align-items','justify-content','flex-direction','flex-wrap','transform','pointer-events','object-fit']);
+function cleanUiStyle(value){return String(value).split(';').map(rule=>{const i=rule.indexOf(':');if(i<1)return '';const key=rule.slice(0,i).trim().toLowerCase(),val=rule.slice(i+1).trim();if(!safeStyleProps.has(key)||/(url\s*\(|expression|javascript:|@import|\\)/i.test(val))return '';return `${key}:${val}`;}).filter(Boolean).join(';');}
+function safeUiNode(node,parent){
+  if(node.nodeType===Node.TEXT_NODE){parent.append(document.createTextNode(node.nodeValue||''));return;}
+  if(node.nodeType!==Node.ELEMENT_NODE)return;const tag=node.tagName.toUpperCase();if(!safeHtmlTags.has(tag))return;
+  const element=document.createElement(tag.toLowerCase());
+  for(const attr of [...node.attributes]){const name=attr.name.toLowerCase(),value=attr.value;if(['class','id','title','alt','role','aria-label','data-action','type'].includes(name))element.setAttribute(name,value.slice(0,120));else if(name==='style'){const style=cleanUiStyle(value);if(style)element.setAttribute('style',style);}else if((name==='src'||name==='href')&&/^https:\/\//i.test(value)){element.setAttribute(name,value);}else if(['width','height','value','max'].includes(name)&&/^\d{1,4}$/.test(value))element.setAttribute(name,value);}
+  parent.append(element);for(const child of node.childNodes)safeUiNode(child,element);
+}
+function renderHtmlUi(){
+  const layer=$('htmlGameLayer');layer.replaceChildren();if(!htmlUiSource.trim())return;
+  const parsed=new DOMParser().parseFromString(htmlUiSource,'text/html');for(const node of parsed.body.childNodes)safeUiNode(node,layer);
+}
+function refreshHtmlUiVisibility(){const layer=$('htmlGameLayer');const preview=htmlMode&&$('codePanel').classList.contains('open');layer.style.display=(isPlaying||preview)?'block':'none';layer.style.pointerEvents=(isPlaying||preview)?'none':'none';layer.classList.toggle('html-ui-preview',preview);}
+function applyHtmlUi(showToast=true){htmlUiSource=$('codeEditor').value;renderHtmlUi();refreshHtmlUiVisibility();if(typeof persistScene==='function')scheduleSceneSave();if(showToast)toast('Interfaz HTML aplicada; botones envían acciones al juego');}
+function openHtmlUi(){if(isPlaying)stopPlay();htmlMode=true;$('tabHtml').classList.add('active');$('tabCoding').classList.remove('active');$('codePanel').classList.add('open');$('scriptTarget').textContent='HTML UI · pantalla y botones';$('codeEditor').value=htmlUiSource;$('codeEditor').classList.add('html-code');$('codeEditor').disabled=false;$('playerTemplateBtn').style.display='none';$('htmlTemplateBtn').style.display='inline-block';$('runCodeBtn').textContent='✓ Aplicar HTML';$('codeOutput').textContent='HTML seguro para pantallas/HUD. Los botones aceptan data-action; conserva JavaScript para la lógica.';updateCodeHighlight();renderHtmlUi();refreshHtmlUiVisibility();}
+$('htmlTemplateBtn').onclick=()=>{$('codeEditor').value=htmlUiStarter;applyHtmlUi(false);updateCodeHighlight();toast('Plantilla HTML lista para editar');};
+$('tabHtml').onclick=openHtmlUi;
+$('htmlGameLayer').addEventListener('click',event=>{const button=event.target.closest('[data-action]');if(!button||!isPlaying)return;const action=button.dataset.action;window.dispatchEvent(new CustomEvent('magicmobile:ui-action',{detail:{action,text:button.textContent.trim()}}));});
 function escapeHtml(text){return String(text).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
 function updateCodeHighlight(){
+  if(htmlMode){$('codeHighlight').style.visibility='hidden';$('codeEditor').style.color='#d7e4ff';$('codeEditor').style.webkitTextFillColor='#d7e4ff';return;}
+  $('codeHighlight').style.visibility='visible';$('codeEditor').style.color='transparent';$('codeEditor').style.webkitTextFillColor='transparent';
   const text=$('codeEditor').value;
   const token=/\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\b(?:const|let|var|function|return|if|else|for|while|new|true|false|null|async|await|class|this|throw|try|catch)\b|\b\d+(?:\.\d+)?\b|\b(?:api|Math|THREE)\b/g;
   let out='',last=0,m;
@@ -693,6 +748,7 @@ async function restoreImportedModels(){
   if(selected)choose(selected);refreshList();
 }
 $('codeEditor').oninput = () => {
+  if(htmlMode){htmlUiSource=$('codeEditor').value;renderHtmlUi();refreshHtmlUiVisibility();scheduleSceneSave();return;}
   if (!selected) return;
   selected.userData.script = $('codeEditor').value;
   renderExportFields(selected);
@@ -779,15 +835,17 @@ $('playerTemplateBtn').onclick = () => {
 function openCode() {
   if (isPlaying) stopPlay();
   if (!selected) { toast('Selecciona el objeto que llevará este script'); return; }
+  htmlMode=false;$('tabCoding').classList.add('active');$('tabHtml').classList.remove('active');$('codeEditor').classList.remove('html-code');$('playerTemplateBtn').style.display='inline-block';$('htmlTemplateBtn').style.display='none';$('runCodeBtn').textContent='▶ Ejecutar';
   $('codePanel').classList.add('open');
   $('scriptTarget').textContent = `JavaScript · ${selected.name}`;
   $('codeEditor').value = selected.userData.script || '';
-  updateCodeHighlight();renderExportFields(selected);
+  refreshHtmlUiVisibility();updateCodeHighlight();renderExportFields(selected);
   $('codeEditor').focus();
 }
 $('tabCoding').onclick = openCode;
-$('closeCodeBtn').onclick = () => $('codePanel').classList.remove('open');
+$('closeCodeBtn').onclick = () => {$('codePanel').classList.remove('open');refreshHtmlUiVisibility();};
 $('runCodeBtn').onclick = async () => {
+  if(htmlMode){applyHtmlUi(true);return;}
   if (!selected) { toast('Selecciona un objeto antes de ejecutar'); return; }
   selected.userData.script = $('codeEditor').value;
   try { await runObjectScript(selected, true); refreshList(); }

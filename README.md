@@ -28,3 +28,8 @@ Usa Guardar para persistir escena, jerarquía, HUD, referencias de assets, scrip
 - Inspector material controls edit tint, metalness and roughness, or apply/remove a local PBR set.
 - Inspector Scene · Sky supports Brown Photostudio 02 and Autumn Forest 01 2K HDRIs, with offline loading, environment reflections and local persistence. The 2D editor keeps its plain canvas.
 - Bundled offline CC0 Poly Haven maps: Aerial Rocks 02 and Concrete Floor 02 (2K base color, OpenGL normal and roughness). Asset list and licenses: `public/assets/ASSET_LICENSES.txt`.
+
+## v0.11.0: HTML UI, extra PBR and modeling tools
+- Added a separate HTML UI editor with a live in-editor preview and a safe HUD/menu starter template. HTML is used for the screen layout; JavaScript remains available for gameplay behavior. Buttons can emit `magicmobile:ui-action` events using `data-action`.
+- Added four offline Poly Haven CC0 PBR sets at 1K: Oak Wood Planks, Rusty Metal, Brick 4, and Grass Ground. Each includes base color, OpenGL normal, and roughness maps.
+- Added Cylinder, Cone, and Torus mesh assets; Duplicate and Reset Transform actions; and a 0.5-unit translation snap toggle.

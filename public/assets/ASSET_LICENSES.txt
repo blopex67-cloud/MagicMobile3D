@@ -11,4 +11,10 @@ PBR texture sets, 2K:
 - Concrete Floor 02 — https://polyhaven.com/a/concrete_floor_02
 
 Each PBR set includes diffuse/base-color, OpenGL normal, and roughness maps. HDRIs are Radiance HDR files.
+Additional 1K PBR texture sets:
+- Oak Wood Planks — https://polyhaven.com/a/oak_wood_planks
+- Rusty Metal — https://polyhaven.com/a/rusty_metal
+- Brick 4 — https://polyhaven.com/a/brick_4
+- Grass Ground — https://polyhaven.com/a/grass_ground
+
 License: https://creativecommons.org/publicdomain/zero/1.0/
