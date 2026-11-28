@@ -1,6 +1,6 @@
 # Script español de MagicMobile3D (v0.12)
 
-No es un reemplazo de JavaScript: es una capa didáctica que traduce estas órdenes a JavaScript estándar. Para código más completo usa la pestaña **JavaScript (ECMAScript)** o el botón **Prompt IA**. La pestaña **HTML UI** solo define la apariencia de menús/HUD.
+No es un reemplazo de JavaScript: es una capa didáctica que traduce estas órdenes a JavaScript estándar. Para código más completo abre **Coding** y selecciona JavaScript. **HTML UI** solo define la apariencia de menús/HUD.
 
 ## Ejemplo: movimiento táctil
 

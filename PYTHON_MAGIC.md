@@ -30,6 +30,6 @@ al_actualizar(actualizar)
 - `crear_particulas()` agrega un sistema de partículas.
 - `mensaje(texto)` escribe una salida del script. La instrucción Python `print(...)` también aparece en la salida.
 
-En el panel de código, **Prompt IA Python** copia una instrucción para pedir a una IA código Python compatible con estas funciones. Los archivos Python se guardan por objeto y son independientes de las variantes JavaScript y del lenguaje de comandos en español.
+Los archivos Python se guardan por objeto y son independientes de las variantes JavaScript y del lenguaje de comandos en español. El selector único de **Coding** permite cambiar de lenguaje sin ocupar pestañas extra.
 
 El runtime local de Skulpt y su biblioteca estándar se incluyen bajo licencia MIT en `public/vendor/` junto con el archivo de licencia.

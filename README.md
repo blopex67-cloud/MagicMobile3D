@@ -36,7 +36,7 @@ Usa Guardar para persistir escena, jerarquía, HUD, referencias de assets, scrip
 
 ## v0.12.0: HUD canvas, WorldEnvironment3D, audio, particles and Spanish scripts
 - HUD widgets are explicitly overlaid on the 2D viewport/grid, editable by touch, and an empty-canvas hint points to Assets > HUD Text / HUD Button.
-- JavaScript tab is labeled ECMAScript/gameplay (not HTML). HTML UI stays separate; its `data-action` buttons can be handled with `api.onUiAction`. Prompt IA copies clear instructions to request JavaScript only.
+- JavaScript tab is labeled ECMAScript/gameplay (not HTML). HTML UI stays separate; its `data-action` buttons can be handled with `api.onUiAction`.
 - New Script español mode translates a small documented command language to JavaScript. Example:
 
 ```text
@@ -56,6 +56,13 @@ fin
 
 ## v0.13.0: Python 3 scripting
 - Added an offline Python editor powered by the bundled Skulpt runtime, with Python 3 mode enabled. Scripts are executed as Python source; they are not transpiled to JavaScript.
-- Each object keeps separate Python and JavaScript script variants. Python API includes joystick movement, frame callbacks, transforms, HUD, animation and particle helpers. The Prompt IA button switches to Python-specific instructions.
+- Each object keeps separate Python and JavaScript script variants. Python API includes joystick movement, frame callbacks, transforms, HUD, animation and particle helpers. A single Coding tab contains a language selector for JavaScript, Python 3, Español Magic, and HTML UI.
 - Skulpt's runtime and standard library are bundled locally, so Python scripts do not need an internet connection. Skulpt is a Python 3.7-ish implementation, not CPython; some standard-library modules and native packages are not available. License is included at `public/vendor/SKULPT-LICENSE.txt`.
 - API reference and example: [PYTHON_MAGIC.md](PYTHON_MAGIC.md).
+
+## v0.14.0: compact Coding and HUD-only 2D editor
+- Replaced separate JavaScript/Python/Spanish/HTML tabs with a single **Coding** tab and language selector.
+- Removed the AI prompt button and related UI.
+- The 2D / HUD workspace is only for arranging HUD elements: all 3D scene objects are hidden there. Pressing Play from that workspace returns to the 3D scene before starting, so it cannot accidentally launch an orthographic 2D game.
+- HUD widgets and the virtual joystick are hidden from the 3D editor and shown only in HUD-edit mode or while Play is running.
+- HTML UI preview appears in the 2D/HUD workspace; the actual game HUD and menus appear during Play.
