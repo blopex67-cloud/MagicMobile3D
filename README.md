@@ -22,3 +22,9 @@ Usa Guardar para persistir escena, jerarquía, HUD, referencias de assets, scrip
 - v0.9.0: inspector and navigation lists support vertical touch scrolling on Android.
 
 - v0.9.0: HUD touch drag uses cancel-safe pointer listeners, keeps controls inside the canvas, autosaves edits, shows fallback on broken remote icons, and offsets newly created widgets to avoid stacking.
+
+## v0.10.0: Play reset, material editor and scene skies
+- Stopping Play restores every registered object and descendant local transform to the state at Play start; play-created scene roots are removed.
+- Inspector material controls edit tint, metalness and roughness, or apply/remove a local PBR set.
+- Inspector Scene · Sky supports Brown Photostudio 02 and Autumn Forest 01 2K HDRIs, with offline loading, environment reflections and local persistence. The 2D editor keeps its plain canvas.
+- Bundled offline CC0 Poly Haven maps: Aerial Rocks 02 and Concrete Floor 02 (2K base color, OpenGL normal and roughness). Asset list and licenses: `public/assets/ASSET_LICENSES.txt`.

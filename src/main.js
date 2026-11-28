@@ -4,6 +4,7 @@ import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import './style.css';
 
 const $ = (id) => document.getElementById(id);
@@ -70,6 +71,25 @@ const animationMixers = new Map();
 const hudClickCallbacks = new Map();
 let draggedObject = null;
 let playCamera = null;
+let playTransformSnapshot = null;
+let playObjectSet = null;
+let currentEnvironmentKey = 'none';
+let currentEnvironmentTexture = null;
+let saved2DEnvironment = null;
+let environmentLoadToken = 0;
+const materialTextureCache = new Map();
+const originalMaterials = new WeakMap();
+const materialRevision = new WeakMap();
+let materialApplyCounter = 0;
+const PBR_SETS = {
+  aerial_rocks_02: { label: 'Aerial Rocks 02', base: '/assets/pbr/aerial_rocks_02/', maps: { color: 'diffuse.jpg', normal: 'normal.jpg', roughness: 'roughness.jpg' } },
+  concrete_floor_02: { label: 'Concrete Floor 02', base: '/assets/pbr/concrete_floor_02/', maps: { color: 'diffuse.jpg', normal: 'normal.jpg', roughness: 'roughness.jpg' } },
+};
+const ENVIRONMENTS = {
+  brown_photostudio_02: { label: 'Warm Studio', url: '/assets/skies/brown_photostudio_02_2k.hdr' },
+  autumn_forest_01: { label: 'Autumn Forest', url: '/assets/skies/autumn_forest_01_2k.hdr' },
+};
+const materialTextureLoader = new THREE.TextureLoader();
 let playStartTime = 0;
 let lastFrameTime = 0;
 let sceneSaveTimer = null;
@@ -196,7 +216,7 @@ function selectHud(item) {
   selected=null;selectedHud=item;
   transformControls.detach();selectionBox.visible=false;
   document.querySelectorAll('.hud-widget').forEach((node)=>node.classList.toggle('selected',node===item.element));
-  $('transformInspector').style.display='none';$('hudInspector').style.display='block';$('scriptExports').style.display='none';$('modelAnimations').style.display='none';$('mainCameraBtn').style.display='none';$('objectScriptBtn').style.display='none';
+  $('transformInspector').style.display='none';$('materialInspector').style.display='none';$('hudInspector').style.display='block';$('scriptExports').style.display='none';$('modelAnimations').style.display='none';$('mainCameraBtn').style.display='none';$('objectScriptBtn').style.display='none';
   $('selectedName').textContent=item.name;$('hudTextValue').value=item.text||'';$('hudX').value=Number(item.x).toFixed(1);$('hudY').value=Number(item.y).toFixed(1);$('hudScale').value=item.scale||1;$('hudIconUrl').value=item.iconUrl||'';
   $('hudIconField').style.display=item.type==='button'?'block':'none';$('hudTextField').style.display=item.type==='image'?'none':'block';
   refreshList();
@@ -275,13 +295,81 @@ function refreshHudVisibility() {
 }
 function parentAndRefresh() { refreshList(); }
 
+function appAssetUrl(path){return new URL(String(path).replace(/^\/+/,''),new URL(import.meta.env.BASE_URL,document.baseURI)).href;}
+function getMaterialMeshes(object){const meshes=[];object?.traverse?.(node=>{if(node.isMesh)meshes.push(node);});return meshes;}
+function copyMaterialState(material){return { color:material?.color?.getHexString?.() ? `#${material.color.getHexString()}` : '#ffffff', roughness:material?.roughness??0.42, metalness:material?.metalness??0.08 };}
+function updateMaterialInspector(object){
+  const meshes=getMaterialMeshes(object);const panel=$('materialInspector');panel.style.display=meshes.length?'block':'none';if(!meshes.length)return;
+  const config=object.userData.materialOverride||{};const material=meshes[0].material;const first=Array.isArray(material)?material[0]:material;const state=config.color?config:copyMaterialState(first);
+  $('materialColor').value=state.color||'#ffffff';$('materialMetalness').value=String(state.metalness??0.08);$('metalnessValue').textContent=Number(state.metalness??0.08).toFixed(2);$('materialRoughness').value=String(state.roughness??0.42);$('roughnessValue').textContent=Number(state.roughness??0.42).toFixed(2);$('pbrSetSelect').value=config.pbrSet||'none';
+}
+function loadMaterialTexture(setKey,mapKey){
+  const set=PBR_SETS[setKey];const filename=set?.maps?.[mapKey];if(!filename)return Promise.resolve(null);
+  const url=appAssetUrl(set.base+filename);if(materialTextureCache.has(url))return Promise.resolve(materialTextureCache.get(url));
+  return new Promise((resolve,reject)=>materialTextureLoader.load(url,texture=>{texture.wrapS=texture.wrapT=THREE.RepeatWrapping;texture.colorSpace=mapKey==='color'?THREE.SRGBColorSpace:THREE.NoColorSpace;materialTextureCache.set(url,texture);resolve(texture);},undefined,reject));
+}
+async function applyMaterialConfig(object,config,{save=true}={}){
+  if(!object)return false;const meshes=getMaterialMeshes(object);if(!meshes.length)return false;
+  const revision=++materialApplyCounter;materialRevision.set(object,revision);
+  const normalized={color:config.color||'#ffffff',roughness:THREE.MathUtils.clamp(Number(config.roughness??0.42),0,1),metalness:THREE.MathUtils.clamp(Number(config.metalness??0.08),0,1),pbrSet:PBR_SETS[config.pbrSet]?config.pbrSet:'none'};
+  object.userData.materialOverride=normalized;if(save)scheduleSceneSave();
+  let maps={color:null,normal:null,roughness:null};
+  try{if(normalized.pbrSet!=='none')maps=await Promise.all(['color','normal','roughness'].map(key=>loadMaterialTexture(normalized.pbrSet,key))).then(([color,normal,roughness])=>({color,normal,roughness}));}
+  catch(error){console.error('PBR texture load failed',error);toast('No se pudo cargar el set PBR; verifica los archivos locales');return false;}
+  if(materialRevision.get(object)!==revision||(!object.parent && !objects.includes(object)))return false;
+  for(const mesh of meshes){
+    if(!originalMaterials.has(mesh))originalMaterials.set(mesh,(Array.isArray(mesh.material)?mesh.material:[mesh.material]).map(m=>m?.clone?.()||new THREE.MeshStandardMaterial()));
+    const base=originalMaterials.get(mesh);const output=base.map(source=>{
+      let material=source.clone();if(!material.isMeshStandardMaterial&&!material.isMeshPhysicalMaterial){const replacement=new THREE.MeshStandardMaterial();replacement.copy(material);material=replacement;}
+      material.color?.set(normalized.color);material.roughness=normalized.roughness;material.metalness=normalized.metalness;
+      if(normalized.pbrSet!=='none'){material.map=maps.color;material.normalMap=maps.normal;material.roughnessMap=maps.roughness;}
+      material.needsUpdate=true;return material;
+    });
+    mesh.material=Array.isArray(mesh.material)?output:output[0];
+  }
+  object.userData.materialOverride=normalized;
+  updateMaterialInspector(object);
+  if(save)scheduleSceneSave();return true;
+}
+async function setEnvironmentSky(key,notify=true){
+  const token=++environmentLoadToken;const previousKey=currentEnvironmentKey;const name=ENVIRONMENTS[key]?key:'none';currentEnvironmentKey=name;
+  if($('environmentSelect'))$('environmentSelect').value=name;
+  if(name==='none'){
+    currentEnvironmentTexture?.dispose?.();currentEnvironmentTexture=null;const background=new THREE.Color(0x202329);if(is2D&&!isPlaying){saved2DEnvironment={background,environment:null};scene.background=background;scene.environment=null;}else{scene.environment=null;scene.background=background;}scene.environmentIntensity=1;
+    if(notify)toast('Cielo quitado');if(typeof persistScene==='function')scheduleSceneSave();return true;
+  }
+  try{
+    const texture=await new RGBELoader().loadAsync(appAssetUrl(ENVIRONMENTS[name].url));if(token!==environmentLoadToken){texture.dispose();return false;}
+    texture.mapping=THREE.EquirectangularReflectionMapping;texture.needsUpdate=true;
+    currentEnvironmentTexture?.dispose?.();currentEnvironmentTexture=texture;if(is2D&&!isPlaying){saved2DEnvironment={background:texture,environment:texture};scene.background=new THREE.Color(0x202329);scene.environment=null;}else{scene.background=texture;scene.environment=texture;}scene.environmentIntensity=1;
+    if(notify)toast(`Cielo aplicado: ${ENVIRONMENTS[name].label} 2K`);if(typeof persistScene==='function')scheduleSceneSave();return true;
+  }catch(error){console.error('HDRI load failed',error);if(token===environmentLoadToken){currentEnvironmentKey=previousKey;if($('environmentSelect'))$('environmentSelect').value=previousKey;toast('No se pudo cargar el HDRI');}return false;}
+}
+function snapshotPlayState(){
+  const transforms=new Map();for(const root of objects)root.traverse(node=>{if(!transforms.has(node))transforms.set(node,{parent:node.parent,position:node.position.clone(),quaternion:node.quaternion.clone(),scale:node.scale.clone()});});
+  playObjectSet=new Set(objects);playTransformSnapshot=transforms;
+}
+function restorePlayState(){
+  if(playObjectSet){for(const object of [...objects])if(!playObjectSet.has(object)){object.parent?.remove(object);object.traverse(node=>{node.geometry?.dispose?.();for(const material of(Array.isArray(node.material)?node.material:[node.material]))material?.dispose?.();});objects.splice(objects.indexOf(object),1);}if(selected&&!playObjectSet.has(selected))selected=null;}
+  if(playTransformSnapshot){for(const [node,state] of playTransformSnapshot){if(state.parent&&node.parent!==state.parent)state.parent.add(node);node.position.copy(state.position);node.quaternion.copy(state.quaternion);node.scale.copy(state.scale);node.updateMatrix();node.updateMatrixWorld(true);}}
+  for(const {mixer} of animationMixers.values()){mixer.stopAllAction();mixer.setTime(0);}
+  playObjectSet=null;playTransformSnapshot=null;selectionBox.visible=false;if(selected&&!is2D){selectionBox.setFromObject(selected);}
+  refreshList();if(selected&&!is2D)updateInspector();else if(!selected)choose(null);
+}
+$('environmentSelect').onchange=()=>setEnvironmentSky($('environmentSelect').value);
+$('materialColor').oninput=()=>{if(!selected)return;applyMaterialConfig(selected,{...(selected.userData.materialOverride||copyMaterialState(getMaterialMeshes(selected)[0]?.material)),color:$('materialColor').value,pbrSet:$('pbrSetSelect').value},{save:true});};
+$('materialMetalness').oninput=()=>{if(!selected)return;$('metalnessValue').textContent=Number($('materialMetalness').value).toFixed(2);applyMaterialConfig(selected,{...(selected.userData.materialOverride||copyMaterialState(getMaterialMeshes(selected)[0]?.material)),metalness:Number($('materialMetalness').value),pbrSet:$('pbrSetSelect').value},{save:true});};
+$('materialRoughness').oninput=()=>{if(!selected)return;$('roughnessValue').textContent=Number($('materialRoughness').value).toFixed(2);applyMaterialConfig(selected,{...(selected.userData.materialOverride||copyMaterialState(getMaterialMeshes(selected)[0]?.material)),roughness:Number($('materialRoughness').value),pbrSet:$('pbrSetSelect').value},{save:true});};
+$('applyPbrSet').onclick=async()=>{if(!selected){toast('Selecciona un objeto 3D primero');return;}const config=selected.userData.materialOverride||copyMaterialState(getMaterialMeshes(selected)[0]?.material);const button=$('applyPbrSet');button.disabled=true;button.textContent='Cargando texturas…';const success=await applyMaterialConfig(selected,{...config,pbrSet:$('pbrSetSelect').value},{save:true});button.disabled=false;button.textContent='Aplicar texturas PBR';if(success)toast($('pbrSetSelect').value==='none'?'Texturas quitadas':'Material PBR aplicado');};
+
 function updateInspector() {
   if (selectedHud) { selectHud(selectedHud); return; }
   if (!selected) return;
-  $('transformInspector').style.display='block';$('hudInspector').style.display='none';$('objectScriptBtn').style.display='block';
+  $('transformInspector').style.display='block';$('hudInspector').style.display='none';$('materialInspector').style.display='none';$('objectScriptBtn').style.display='block';
   $('selectedName').textContent = selected.name || 'Object';
   renderExportFields(selected);
   renderAnimations(selected);
+  updateMaterialInspector(selected);
   for (const [id, axis] of [['posX','x'],['posY','y'],['posZ','z']]) $(id).value = selected.position[axis].toFixed(2);
   for (const [id, axis] of [['rotX','x'],['rotY','y'],['rotZ','z']]) $(id).value = THREE.MathUtils.radToDeg(selected.rotation[axis]).toFixed(0);
   for (const [id, axis] of [['scaleX','x'],['scaleY','y'],['scaleZ','z']]) $(id).value = selected.scale[axis].toFixed(2);
@@ -289,14 +377,14 @@ function updateInspector() {
 }
 function choose(object) {
   selectedHud = null;
-  $('transformInspector').style.display='block';$('hudInspector').style.display='none';$('objectScriptBtn').style.display='block';$('scriptExports').style.display='none';$('modelAnimations').style.display='none';
+  $('transformInspector').style.display='block';$('hudInspector').style.display='none';$('materialInspector').style.display='none';$('objectScriptBtn').style.display='block';$('scriptExports').style.display='none';$('modelAnimations').style.display='none';
   document.querySelectorAll('.hud-widget').forEach((node) => node.classList.remove('selected'));
   selected = object;
   refreshList();
   if (!object) {
     transformControls?.detach();
     selectionBox.visible = false;
-    $('mainCameraBtn').style.display = 'none';
+    $('mainCameraBtn').style.display = 'none';$('materialInspector').style.display='none';
     $('selectedName').textContent = 'Properties';
     $('scriptTarget').textContent = 'JavaScript · selecciona un objeto';
     $('codeEditor').value = '';
@@ -368,12 +456,14 @@ function enter2D() {
   camera2D.lookAt(0, 0, 0);
   camera = camera2D;
   savedSelected3D = selected;
+  saved2DEnvironment={background:scene.background,environment:scene.environment};
+  scene.background=new THREE.Color(0x202329);scene.environment=null;
   selected = null;
   saved3DVisibility = objects.map((o)=>[o,o.visible]);
   for(const o of objects) o.visible=false;
   selectionBox.visible=false;
   selectedHud=null;
-  $('transformInspector').style.display='block';$('hudInspector').style.display='none';$('objectScriptBtn').style.display='block';
+  $('transformInspector').style.display='block';$('hudInspector').style.display='none';$('materialInspector').style.display='none';$('objectScriptBtn').style.display='block';
   $('mainCameraBtn').style.display='none';$('selectedName').textContent='2D Scene';
   grid3D.visible = false;
   axes3D.visible = false;
@@ -392,6 +482,7 @@ function exit2D() {
   disposeControls();
   is2D = false;
   camera = camera3D;
+  if(saved2DEnvironment){scene.background=saved2DEnvironment.background;scene.environment=saved2DEnvironment.environment;saved2DEnvironment=null;}
   if (savedEditorView) {
     camera.position.copy(savedEditorView.position);
     camera.quaternion.copy(savedEditorView.quaternion);
@@ -415,6 +506,7 @@ function restoreScene() {
   try {
     const data = JSON.parse(localStorage.getItem('magicmobile3d-scene-v8') || 'null'); storedSceneData=data;
     if (!Array.isArray(data?.objects)) return false;
+    currentEnvironmentKey=data.environment||'none';
     for (const object of [...objects]) scene.remove(object);
     objects.length = 0;
     const parentLinks = [];
@@ -435,7 +527,7 @@ function restoreScene() {
       if (saved.rotation) object.rotation.fromArray(saved.rotation);
       if (saved.scale) object.scale.fromArray(saved.scale);
       if (saved.color !== undefined && object.material?.color) object.material.color.setHex(saved.color);
-      object.userData.script = saved.script || ''; object.userData.scriptExports=saved.scriptExports||{}; object.userData.assetId=saved.assetId||''; object.userData.assetExt=saved.assetExt||'';
+      object.userData.script = saved.script || ''; object.userData.scriptExports=saved.scriptExports||{}; object.userData.materialOverride=saved.materialOverride||null; object.userData.assetId=saved.assetId||''; object.userData.assetExt=saved.assetExt||'';
       if(saved.parent) parentLinks.push([object,saved.parent]);
       if(saved.main) object.userData.main=true;
     }
@@ -446,6 +538,8 @@ function restoreScene() {
   } catch (error) { console.warn('Could not restore scene', error); return false; }
 }
 if (restoreScene()) choose(objects[0] || null); else choose(null);
+setEnvironmentSky(currentEnvironmentKey,false);
+for(const object of objects)if(object.userData.materialOverride)applyMaterialConfig(object,object.userData.materialOverride,{save:false});
 
 $('objectsToggle').onclick = () => $('drawer').classList.toggle('open');
 $('objectsTab').onclick = () => { $('objectsTab').classList.add('active');$('assetsTab').classList.remove('active');$('objectPane').classList.add('active');$('assetPane').classList.remove('active'); };
@@ -545,7 +639,7 @@ renderer.domElement.addEventListener('pointerup', (event) => {
 
 function persistScene(showToast=true) {
   try {
-    const data = { version: 8, objects: objects.filter((object) => ['box','sphere','plane','2d','model','camera','light'].includes(object.userData.kind)).map((object) => ({ name: object.name, kind: object.userData.kind, position: object.position.toArray(), rotation: object.rotation.toArray(), scale: object.scale.toArray(), color: object.material?.color?.getHex?.() ?? 0x8b91ff, script: object.userData.script || '', scriptExports:object.userData.scriptExports||{}, assetId:object.userData.assetId||'', assetExt:object.userData.assetExt||'', parent: objects.includes(object.parent) ? object.parent.name : null, main: !!object.userData.main, intensity: object.intensity, distance: object.distance })) , hud: hudObjects.map(({id,name,type,text,iconUrl,x,y,scale})=>({id,name,type,text,iconUrl,x,y,scale})) };
+    const data = { version: 9, environment: currentEnvironmentKey, objects: objects.filter((object) => ['box','sphere','plane','2d','model','camera','light'].includes(object.userData.kind)).map((object) => ({ name: object.name, kind: object.userData.kind, position: object.position.toArray(), rotation: object.rotation.toArray(), scale: object.scale.toArray(), color: object.material?.color?.getHex?.() ?? 0x8b91ff, script: object.userData.script || '', scriptExports:object.userData.scriptExports||{}, materialOverride:object.userData.materialOverride||null, assetId:object.userData.assetId||'', assetExt:object.userData.assetExt||'', parent: objects.includes(object.parent) ? object.parent.name : null, main: !!object.userData.main, intensity: object.intensity, distance: object.distance })) , hud: hudObjects.map(({id,name,type,text,iconUrl,x,y,scale})=>({id,name,type,text,iconUrl,x,y,scale})) };
     localStorage.setItem('magicmobile3d-scene-v8', JSON.stringify(data));
     if(showToast) toast('Escena, modelos y scripts guardados en este teléfono');
     return true;
@@ -594,7 +688,7 @@ async function parseModelFile(file,name,assetId='') {
   model.userData.animationClips=clips;model.userData.assetId=assetId;model.userData.assetExt=ext;normalizeImported(model,name);renderAnimations(model);return model;
 }
 async function restoreImportedModels(){
-  for(const saved of pendingSavedModels){if(!saved.assetId)continue;try{const blob=await getModelAsset(saved.assetId);if(!blob)continue;const file=new File([blob],`${saved.name||'model'}.${saved.assetExt||'glb'}`);const model=await parseModelFile(file,saved.name||'Imported Model',saved.assetId);if(saved.position)model.position.fromArray(saved.position);if(saved.rotation)model.rotation.fromArray(saved.rotation);if(saved.scale)model.scale.fromArray(saved.scale);model.userData.script=saved.script||'';model.userData.scriptExports=saved.scriptExports||{};}catch(error){console.warn('Saved model unavailable',error);}}
+  for(const saved of pendingSavedModels){if(!saved.assetId)continue;try{const blob=await getModelAsset(saved.assetId);if(!blob)continue;const file=new File([blob],`${saved.name||'model'}.${saved.assetExt||'glb'}`);const model=await parseModelFile(file,saved.name||'Imported Model',saved.assetId);if(saved.position)model.position.fromArray(saved.position);if(saved.rotation)model.rotation.fromArray(saved.rotation);if(saved.scale)model.scale.fromArray(saved.scale);model.userData.script=saved.script||'';model.userData.scriptExports=saved.scriptExports||{};model.userData.materialOverride=saved.materialOverride||null;if(model.userData.materialOverride)await applyMaterialConfig(model,model.userData.materialOverride,{save:false});}catch(error){console.warn('Saved model unavailable',error);}}
   for(const saved of pendingSavedModels){const child=objects.find(o=>o.userData.assetId===saved.assetId);const parent=objects.find(o=>o.name===saved.parent);if(child&&parent)parent.add(child);}
   if(selected)choose(selected);refreshList();
 }
@@ -708,8 +802,9 @@ function enterPlay() {
   runtimeCallbacks = [];
   hudClickCallbacks.clear();
   isPlaying = true;
+  snapshotPlayState();
   savedEditorVisibility = { grid3D: grid3D.visible, grid2D: grid2D.visible, axes3D: axes3D.visible };
-  if(is2D){savedPlayObjectVisibility=objects.map((o)=>[o,o.visible]);if(saved3DVisibility)for(const [o,visible] of saved3DVisibility)o.visible=visible;}
+  if(is2D){savedPlayObjectVisibility=objects.map((o)=>[o,o.visible]);if(saved3DVisibility)for(const [o,visible] of saved3DVisibility)o.visible=visible;if(saved2DEnvironment){scene.background=saved2DEnvironment.background;scene.environment=saved2DEnvironment.environment;}}
   grid3D.visible = false;
   grid2D.visible = false;
   axes3D.visible = false;
@@ -740,6 +835,8 @@ function stopPlay() {
   isPlaying = false;
   runtimeCallbacks = [];
   disableJoystick();
+  restorePlayState();
+  if(is2D&&saved2DEnvironment){scene.background=new THREE.Color(0x202329);scene.environment=null;}
   $('workspace').classList.remove('game-mode');
   $('app').classList.remove('game-mode');
   $('gameOverlay').classList.remove('open');

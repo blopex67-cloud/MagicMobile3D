@@ -1,0 +1,14 @@
+MagicMobile3D included environment and PBR texture assets
+
+All assets below are from Poly Haven and released under CC0 1.0 Universal (public domain dedication). They may be used, modified, and redistributed without attribution requirements. We include this notice as a courtesy.
+
+HDRI skies, 2K:
+- Brown Photostudio 02 — https://polyhaven.com/a/brown_photostudio_02
+- Autumn Forest 01 — https://polyhaven.com/a/autumn_forest_01
+
+PBR texture sets, 2K:
+- Aerial Rocks 02 — https://polyhaven.com/a/aerial_rocks_02
+- Concrete Floor 02 — https://polyhaven.com/a/concrete_floor_02
+
+Each PBR set includes diffuse/base-color, OpenGL normal, and roughness maps. HDRIs are Radiance HDR files.
+License: https://creativecommons.org/publicdomain/zero/1.0/
