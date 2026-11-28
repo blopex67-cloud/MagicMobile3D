@@ -52,6 +52,7 @@ let serial = 0;
 let activeTool = 'translate';
 let snapEnabled = false;
 let htmlMode = false;
+let spanishMode = false;
 let htmlUiSource = '';
 let isPlaying = false;
 let is2D = false;
@@ -72,6 +73,7 @@ const pendingSavedModels = [];
 let storedSceneData = null;
 const animationMixers = new Map();
 const hudClickCallbacks = new Map();
+const uiActionCallbacks = new Map();
 let draggedObject = null;
 let playCamera = null;
 let playTransformSnapshot = null;
@@ -97,6 +99,13 @@ const ENVIRONMENTS = {
   autumn_forest_01: { label: 'Autumn Forest', url: '/assets/skies/autumn_forest_01_2k.hdr' },
 };
 const materialTextureLoader = new THREE.TextureLoader();
+const soundPlayers = new Map();
+let soundAudioContext=null;
+let activeSoundNode = null;
+const WORLD_DEFAULTS={ambient:2.1,ambientColor:'#e5efff',sunIntensity:3.1,skyBrightness:1,shadows:true,fogEnabled:false,fogColor:'#202329',fogNear:25,fogFar:75};
+let activeWorldEnvironment=null;
+let worldSettings={...WORLD_DEFAULTS};
+const worldFogDefault=scene.fog;
 let playStartTime = 0;
 let lastFrameTime = 0;
 let sceneSaveTimer = null;
@@ -220,7 +229,7 @@ function refreshList() {
   for (const object of objects.filter((item) => !objects.includes(item.parent))) draw(object);
 }
 function selectHud(item) {
-  selected=null;selectedHud=item;$('duplicateObjectBtn').style.display='none';$('resetTransformBtn').style.display='none';
+  selected=null;selectedHud=item;$('duplicateObjectBtn').style.display='none';$('resetTransformBtn').style.display='none';$('worldEnvironmentInspector').style.display='none';$('soundInspector').style.display='none';$('particleInspector').style.display='none';$('hudCanvas').style.display='block';$('hudEmptyState').style.display='none';
   transformControls.detach();selectionBox.visible=false;
   document.querySelectorAll('.hud-widget').forEach((node)=>node.classList.toggle('selected',node===item.element));
   $('transformInspector').style.display='none';$('materialInspector').style.display='none';$('hudInspector').style.display='block';$('scriptExports').style.display='none';$('modelAnimations').style.display='none';$('mainCameraBtn').style.display='none';$('objectScriptBtn').style.display='none';
@@ -297,16 +306,18 @@ function addHudWidget(type = 'text', text, iconUrl = '') {
   refreshHudVisibility();refreshList();scheduleSceneSave();return item;
 }
 function refreshHudVisibility() {
-  $('hudCanvas').style.display = (is2D || isPlaying) && hudObjects.length ? 'block' : 'none';
-  for (const item of hudObjects) if (item.element) item.element.style.display = (is2D || isPlaying) ? '' : 'none';
+  const visible=(is2D||isPlaying);const canvas=$('hudCanvas');canvas.style.display=visible?'block':'none';canvas.style.pointerEvents=is2D?'auto':'none';
+  for(const item of hudObjects)if(item.element){item.element.style.display=visible?'':'none';item.element.style.zIndex=selectedHud===item&&is2D?'3':'1';}
+  const empty=$('hudEmptyState');if(empty)empty.style.display=is2D&&hudObjects.length===0?'grid':'none';
+  if(typeof refreshHtmlUiVisibility==='function')refreshHtmlUiVisibility();
 }
 function parentAndRefresh() { refreshList(); }
 
 function appAssetUrl(path){return new URL(String(path).replace(/^\/+/,''),new URL(import.meta.env.BASE_URL,document.baseURI)).href;}
-function getMaterialMeshes(object){const meshes=[];object?.traverse?.(node=>{if(node.isMesh)meshes.push(node);});return meshes;}
+function getMaterialMeshes(object){const meshes=[];object?.traverse?.(node=>{if(node.isMesh&&node!==object.userData?.editorGlyph&&!node.name?.includes('gizmo'))meshes.push(node);});return meshes;}
 function copyMaterialState(material){return { color:material?.color?.getHexString?.() ? `#${material.color.getHexString()}` : '#ffffff', roughness:material?.roughness??0.42, metalness:material?.metalness??0.08 };}
 function updateMaterialInspector(object){
-  const meshes=getMaterialMeshes(object);const panel=$('materialInspector');panel.style.display=meshes.length?'block':'none';if(!meshes.length)return;
+  const allowed=new Set(['box','sphere','plane','cylinder','cone','torus','2d','model']);const meshes=allowed.has(object?.userData?.kind)?getMaterialMeshes(object):[];const panel=$('materialInspector');panel.style.display=meshes.length?'block':'none';if(!meshes.length)return;
   const config=object.userData.materialOverride||{};const material=meshes[0].material;const first=Array.isArray(material)?material[0]:material;const state=config.color?config:copyMaterialState(first);
   $('materialColor').value=state.color||'#ffffff';$('materialMetalness').value=String(state.metalness??0.08);$('metalnessValue').textContent=Number(state.metalness??0.08).toFixed(2);$('materialRoughness').value=String(state.roughness??0.42);$('roughnessValue').textContent=Number(state.roughness??0.42).toFixed(2);$('pbrSetSelect').value=config.pbrSet||'none';
 }
@@ -340,17 +351,17 @@ async function applyMaterialConfig(object,config,{save=true}={}){
 }
 async function setEnvironmentSky(key,notify=true){
   const token=++environmentLoadToken;const previousKey=currentEnvironmentKey;const name=ENVIRONMENTS[key]?key:'none';currentEnvironmentKey=name;
-  if($('environmentSelect'))$('environmentSelect').value=name;
+  if($('environmentSelect'))$('environmentSelect').value=name;if($('worldSkySelect'))$('worldSkySelect').value=name;
   if(name==='none'){
-    currentEnvironmentTexture?.dispose?.();currentEnvironmentTexture=null;const background=new THREE.Color(0x202329);if(is2D&&!isPlaying){saved2DEnvironment={background,environment:null};scene.background=background;scene.environment=null;}else{scene.environment=null;scene.background=background;}scene.environmentIntensity=1;
+    currentEnvironmentTexture?.dispose?.();currentEnvironmentTexture=null;const background=new THREE.Color(0x202329);if(is2D&&!isPlaying){saved2DEnvironment={background,environment:null};scene.background=background;scene.environment=null;}else{scene.environment=null;scene.background=background;}scene.environmentIntensity=Number(worldSettings.skyBrightness??1);
     if(notify)toast('Cielo quitado');if(typeof persistScene==='function')scheduleSceneSave();return true;
   }
   try{
     const texture=await new RGBELoader().loadAsync(appAssetUrl(ENVIRONMENTS[name].url));if(token!==environmentLoadToken){texture.dispose();return false;}
     texture.mapping=THREE.EquirectangularReflectionMapping;texture.needsUpdate=true;
-    currentEnvironmentTexture?.dispose?.();currentEnvironmentTexture=texture;if(is2D&&!isPlaying){saved2DEnvironment={background:texture,environment:texture};scene.background=new THREE.Color(0x202329);scene.environment=null;}else{scene.background=texture;scene.environment=texture;}scene.environmentIntensity=1;
+    currentEnvironmentTexture?.dispose?.();currentEnvironmentTexture=texture;if(is2D&&!isPlaying){saved2DEnvironment={background:texture,environment:texture};scene.background=new THREE.Color(0x202329);scene.environment=null;}else{scene.background=texture;scene.environment=texture;}scene.environmentIntensity=Number(worldSettings.skyBrightness??1);
     if(notify)toast(`Cielo aplicado: ${ENVIRONMENTS[name].label} 2K`);if(typeof persistScene==='function')scheduleSceneSave();return true;
-  }catch(error){console.error('HDRI load failed',error);if(token===environmentLoadToken){currentEnvironmentKey=previousKey;if($('environmentSelect'))$('environmentSelect').value=previousKey;toast('No se pudo cargar el HDRI');}return false;}
+  }catch(error){console.error('HDRI load failed',error);if(token===environmentLoadToken){currentEnvironmentKey=previousKey;if($('environmentSelect'))$('environmentSelect').value=previousKey;if($('worldSkySelect'))$('worldSkySelect').value=previousKey;toast('No se pudo cargar el HDRI');}return false;}
 }
 function snapshotPlayState(){
   const transforms=new Map();for(const root of objects)root.traverse(node=>{if(!transforms.has(node))transforms.set(node,{parent:node.parent,position:node.position.clone(),quaternion:node.quaternion.clone(),scale:node.scale.clone()});});
@@ -372,7 +383,10 @@ $('applyPbrSet').onclick=async()=>{if(!selected){toast('Selecciona un objeto 3D 
 function updateInspector() {
   if (selectedHud) { selectHud(selectedHud); return; }
   if (!selected) return;
-  $('transformInspector').style.display='block';$('hudInspector').style.display='none';$('materialInspector').style.display='none';$('objectScriptBtn').style.display='block';
+  $('transformInspector').style.display='block';$('hudInspector').style.display='none';$('materialInspector').style.display='none';$('worldEnvironmentInspector').style.display='none';$('soundInspector').style.display='none';$('particleInspector').style.display='none';$('objectScriptBtn').style.display='block';
+  if(selected.userData.kind==='worldEnvironment'){renderWorldInspector(selected);$('soundInspector').style.display='none';$('particleInspector').style.display='none';$('materialInspector').style.display='none';$('objectScriptBtn').style.display='none';}
+  else if(selected.userData.kind==='sound'){activeSoundNode=selected;$('soundInspector').style.display='block';$('objectScriptBtn').style.display='none';const sound=selected.userData.sound||{};$('soundFileName').textContent=sound.fileName||'Sin archivo de audio';$('soundVolume').value=String(sound.volume??1);$('soundVolumeValue').textContent=Number(sound.volume??1).toFixed(1);$('soundLoop').checked=!!sound.loop;$('materialInspector').style.display='none';}
+  else if(selected.userData.kind==='particles'){updateParticleInspector(selected);$('particleInspector').style.display='block';$('objectScriptBtn').style.display='none';$('materialInspector').style.display='none';}
   $('selectedName').textContent = selected.name || 'Object';
   renderExportFields(selected);
   renderAnimations(selected);
@@ -384,14 +398,14 @@ function updateInspector() {
 }
 function choose(object) {
   selectedHud = null;$('duplicateObjectBtn').style.display=object&&!is2D?'block':'none';$('resetTransformBtn').style.display=object&&!is2D?'block':'none';
-  $('transformInspector').style.display='block';$('hudInspector').style.display='none';$('materialInspector').style.display='none';$('objectScriptBtn').style.display='block';$('scriptExports').style.display='none';$('modelAnimations').style.display='none';
+  $('transformInspector').style.display='block';$('hudInspector').style.display='none';$('materialInspector').style.display='none';$('worldEnvironmentInspector').style.display='none';$('soundInspector').style.display='none';$('particleInspector').style.display='none';$('objectScriptBtn').style.display='block';$('scriptExports').style.display='none';$('modelAnimations').style.display='none';
   document.querySelectorAll('.hud-widget').forEach((node) => node.classList.remove('selected'));
   selected = object;
   refreshList();
   if (!object) {
     transformControls?.detach();
     selectionBox.visible = false;
-    $('mainCameraBtn').style.display = 'none';$('materialInspector').style.display='none';
+    $('mainCameraBtn').style.display = 'none';$('materialInspector').style.display='none';$('worldEnvironmentInspector').style.display='none';$('soundInspector').style.display='none';$('particleInspector').style.display='none';
     $('selectedName').textContent = 'Properties';
     $('scriptTarget').textContent = 'JavaScript · selecciona un objeto';
     $('codeEditor').value = '';
@@ -532,14 +546,17 @@ function restoreScene() {
   try {
     const data = JSON.parse(localStorage.getItem('magicmobile3d-scene-v8') || 'null'); storedSceneData=data;
     if (!Array.isArray(data?.objects)) return false;
-    currentEnvironmentKey=data.environment||'none';htmlUiSource=data.htmlUi||'';
+    currentEnvironmentKey=data.environment||'none';htmlUiSource=data.htmlUi||'';worldSettings={...WORLD_DEFAULTS,...(data.worldSettings||{})};activeWorldEnvironment=null;
     for (const object of [...objects]) scene.remove(object);
     objects.length = 0;
     const parentLinks = [];
     for (const saved of data.objects) {
       let object;
       if (saved.kind === 'model') { pendingSavedModels.push(saved); continue; }
-      if (saved.kind === 'camera') { object = addGameCamera(); }
+      if(saved.kind==='worldEnvironment'){object=new THREE.Group();object.name=saved.name||'WorldEnvironment3D';object.userData.kind='worldEnvironment';object.userData.worldSettings={...WORLD_DEFAULTS,...(saved.worldSettings||worldSettings)};const icon=new THREE.Mesh(new THREE.IcosahedronGeometry(0.22,1),new THREE.MeshBasicMaterial({color:0x8bdcff,wireframe:true}));icon.name='World Environment gizmo';object.add(icon);object.userData.editorGlyph=icon;scene.add(object);objects.push(object);activeWorldEnvironment=object;}
+      else if(saved.kind==='sound'){object=new THREE.Group();object.name=saved.name||'Audio Source';object.userData.kind='sound';object.userData.sound=saved.sound||{assetId:'',fileName:'',volume:1,loop:false};const icon=new THREE.Mesh(new THREE.SphereGeometry(0.18,12,8),new THREE.MeshBasicMaterial({color:0x80d9ff,wireframe:true}));icon.name='Audio source gizmo';object.add(icon);object.userData.editorGlyph=icon;scene.add(object);objects.push(object);}
+      else if(saved.kind==='particles'){const data=createParticleNodeData(saved.particles?.count||80,saved.particles?.speed??1,saved.particles?.size??0.08,saved.particles?.color||'#ffbb55');object=new THREE.Points(data.geometry,new THREE.PointsMaterial({color:data.config.color,size:data.config.size,transparent:true,opacity:0.9,depthWrite:false,sizeAttenuation:true}));object.name=saved.name||'GPUParticles3D';object.userData.kind='particles';object.userData.particles=data.config;object.frustumCulled=false;scene.add(object);objects.push(object);}
+      else if (saved.kind === 'camera') { object = addGameCamera(); }
       else if (saved.kind === 'light') { object = addPointLight(); }
       else if (saved.kind === 'hud') { addHudWidget(saved.type, saved.text, saved.iconUrl); const h=hudObjects[hudObjects.length-1]; h.x=saved.x;h.y=saved.y;h.name=saved.name;h.element.style.left=`${h.x}%`;h.element.style.top=`${h.y}%`; continue; }
       else if (saved.kind === '2d') {
@@ -553,7 +570,7 @@ function restoreScene() {
       if (saved.rotation) object.rotation.fromArray(saved.rotation);
       if (saved.scale) object.scale.fromArray(saved.scale);
       if (saved.color !== undefined && object.material?.color) object.material.color.setHex(saved.color);
-      object.userData.script = saved.script || ''; object.userData.scriptExports=saved.scriptExports||{}; object.userData.materialOverride=saved.materialOverride||null; object.userData.assetId=saved.assetId||''; object.userData.assetExt=saved.assetExt||'';
+      object.userData.script = saved.script || '';object.userData.scriptLanguage=saved.scriptLanguage||'javascript';object.userData.scriptExports=saved.scriptExports||{};object.userData.materialOverride=saved.materialOverride||null;object.userData.assetId=saved.assetId||'';object.userData.assetExt=saved.assetExt||'';if(saved.sound)object.userData.sound=saved.sound;if(saved.kind==='worldEnvironment'){activeWorldEnvironment=object;object.userData.worldSettings={...WORLD_DEFAULTS,...(saved.worldSettings||worldSettings)};}
       if(saved.parent) parentLinks.push([object,saved.parent]);
       if(saved.main) object.userData.main=true;
     }
@@ -564,8 +581,8 @@ function restoreScene() {
   } catch (error) { console.warn('Could not restore scene', error); return false; }
 }
 if (restoreScene()) choose(objects[0] || null); else choose(null);
-renderHtmlUi();setEnvironmentSky(currentEnvironmentKey,false);
-for(const object of objects)if(object.userData.materialOverride)applyMaterialConfig(object,object.userData.materialOverride,{save:false});
+renderHtmlUi();setEnvironmentSky(currentEnvironmentKey,false);applyWorldSettings(worldSettings);
+for(const object of objects){if(object.userData.materialOverride)applyMaterialConfig(object,object.userData.materialOverride,{save:false});if(object.userData.kind==='sound'&&object.userData.sound?.assetId)loadSoundForNode(object);}
 
 $('objectsToggle').onclick = () => $('drawer').classList.toggle('open');
 $('objectsTab').onclick = () => { $('objectsTab').classList.add('active');$('assetsTab').classList.remove('active');$('objectPane').classList.add('active');$('assetPane').classList.remove('active'); };
@@ -577,6 +594,70 @@ for (const button of document.querySelectorAll('[data-asset="plane"]')) button.o
 for (const kind of ['cylinder','cone','torus']) for(const button of document.querySelectorAll(`[data-asset="${kind}"]`))button.onclick=()=>{ensure3DMode();addPrimitive(kind);};
 $('assetImport').onclick = () => {ensure3DMode();$('fileInput').click();};
 $('assetCamera').onclick = () => {ensure3DMode();addGameCamera();};
+function applyWorldSettings(settings=worldSettings){
+  worldSettings={...WORLD_DEFAULTS,...settings};hemisphere.intensity=Number(worldSettings.ambient)||0;hemisphere.color.set(worldSettings.ambientColor||'#e5efff');sun.intensity=Number(worldSettings.sunIntensity??3.1);scene.environmentIntensity=Number(worldSettings.skyBrightness??1);
+  renderer.shadowMap.enabled=Boolean(worldSettings.shadows);renderer.shadowMap.type=THREE.PCFSoftShadowMap;sun.castShadow=Boolean(worldSettings.shadows);sun.shadow.mapSize.set(1024,1024);
+  const c=new THREE.Color(worldSettings.fogColor||'#202329');if(worldSettings.fogEnabled){if(!(scene.fog instanceof THREE.Fog))scene.fog=new THREE.Fog(c,Number(worldSettings.fogNear)||25,Math.max(Number(worldSettings.fogFar)||75,(Number(worldSettings.fogNear)||25)+1));else{scene.fog.color.copy(c);scene.fog.near=Number(worldSettings.fogNear)||25;scene.fog.far=Math.max(Number(worldSettings.fogFar)||75,scene.fog.near+1);}}else scene.fog=null;
+  if(activeWorldEnvironment)activeWorldEnvironment.userData.worldSettings={...worldSettings};
+  if($('worldEnvironmentInspector')){ $('worldAmbient').value=String(worldSettings.ambient);$('worldAmbientValue').textContent=Number(worldSettings.ambient).toFixed(1);$('worldAmbientColor').value=worldSettings.ambientColor||'#e5efff';$('worldSunIntensity').value=String(worldSettings.sunIntensity);$('worldSunValue').textContent=Number(worldSettings.sunIntensity).toFixed(1);$('worldSkyBrightness').value=String(worldSettings.skyBrightness);$('worldSkyBrightnessValue').textContent=Number(worldSettings.skyBrightness).toFixed(1);$('worldShadows').checked=!!worldSettings.shadows;$('worldFogEnabled').checked=!!worldSettings.fogEnabled;$('worldFogColor').value=worldSettings.fogColor||'#202329';$('worldFogNear').value=String(worldSettings.fogNear);$('worldFogFar').value=String(worldSettings.fogFar);$('worldSkySelect').value=currentEnvironmentKey;}
+  scheduleSceneSave();
+}
+function addWorldEnvironment(){
+  if(activeWorldEnvironment){choose(activeWorldEnvironment);toast('WorldEnvironment3D seleccionado');return activeWorldEnvironment;}
+  const node=new THREE.Group();node.name='WorldEnvironment3D';node.userData.kind='worldEnvironment';node.userData.worldSettings={...WORLD_DEFAULTS};
+  const icon=new THREE.Mesh(new THREE.IcosahedronGeometry(0.22,1),new THREE.MeshBasicMaterial({color:0x8bdcff,wireframe:true}));icon.name='World Environment gizmo';node.add(icon);node.userData.editorGlyph=icon;
+  scene.add(node);objects.push(node);activeWorldEnvironment=node;applyWorldSettings(node.userData.worldSettings);choose(node);toast('WorldEnvironment3D añadido');return node;
+}
+function renderWorldInspector(node){$('worldEnvironmentInspector').style.display=node?'block':'none';if(!node)return;worldSettings={...WORLD_DEFAULTS,...(node.userData.worldSettings||{})};$('worldSkySelect').value=currentEnvironmentKey;applyWorldSettings(worldSettings);}
+function addSoundNode(){
+  const node=new THREE.Group();node.name=`Audio Source ${++serial}`;node.userData.kind='sound';node.userData.sound={assetId:'',fileName:'',volume:1,loop:false};
+  const icon=new THREE.Mesh(new THREE.SphereGeometry(0.18,12,8),new THREE.MeshBasicMaterial({color:0x80d9ff,wireframe:true}));icon.name='Audio source gizmo';node.add(icon);node.userData.editorGlyph=icon;
+  node.position.set(0,1,0);scene.add(node);objects.push(node);choose(node);activeSoundNode=node;$('soundFileInput').click();scheduleSceneSave();return node;
+}
+function addParticleNode(){
+  const count=80,positions=new Float32Array(count*3),velocities=[];
+  for(let i=0;i<count;i++){positions[i*3]=(Math.random()-.5)*1.6;positions[i*3+1]=Math.random()*1.8;positions[i*3+2]=(Math.random()-.5)*1.6;velocities.push((Math.random()-.5)*0.45,0.35+Math.random()*0.8,(Math.random()-.5)*0.45);}
+  const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.BufferAttribute(positions,3));
+  const material=new THREE.PointsMaterial({color:0xffbb55,size:0.08,transparent:true,opacity:0.9,depthWrite:false,sizeAttenuation:true});
+  const node=new THREE.Points(geometry,material);node.name=`GPUParticles3D ${++serial}`;node.userData.kind='particles';node.userData.particles={count,speed:1,size:0.08,color:'#ffbb55',velocities};node.position.set(0,0,0);node.frustumCulled=false;scene.add(node);objects.push(node);choose(node);scheduleSceneSave();toast('Sistema de partículas añadido');return node;
+}
+function updateParticleNode(node,delta){
+  const cfg=node.userData.particles;if(!cfg)return;const attr=node.geometry.attributes.position;const speed=Number(cfg.speed)||1;
+  for(let i=0;i<attr.count;i++){let y=attr.getY(i)+cfg.velocities[i*3+1]*speed*delta;if(y>2.4)y=-0.2;attr.setY(i,y);attr.setX(i,attr.getX(i)+cfg.velocities[i*3]*speed*delta);attr.setZ(i,attr.getZ(i)+cfg.velocities[i*3+2]*speed*delta);if(Math.abs(attr.getX(i))>1.3)attr.setX(i,-Math.sign(attr.getX(i))*1.3);if(Math.abs(attr.getZ(i))>1.3)attr.setZ(i,-Math.sign(attr.getZ(i))*1.3);}
+  attr.needsUpdate=true;
+}
+async function loadSoundForNode(node){
+  const data=node?.userData?.sound;if(!data?.assetId)return false;let player=soundPlayers.get(node);if(player)return true;
+  try{const blob=await getModelAsset(data.assetId);if(!blob)throw new Error('No se encuentra el audio guardado');const url=URL.createObjectURL(blob);const audio=new Audio(url);audio.preload='auto';audio.loop=!!data.loop;audio.volume=THREE.MathUtils.clamp(Number(data.volume??1),0,1);audio.addEventListener('ended',()=>{if(!audio.loop)audio.currentTime=0;});let panner=null;try{const Ctx=window.AudioContext||window.webkitAudioContext;if(Ctx){soundAudioContext||=new Ctx();const source=soundAudioContext.createMediaElementSource(audio);panner=soundAudioContext.createPanner();panner.panningModel='HRTF';panner.distanceModel='inverse';panner.refDistance=1;panner.maxDistance=45;panner.rolloffFactor=1;source.connect(panner);panner.connect(soundAudioContext.destination);}}catch(error){console.info('Spatial audio fallback to stereo',error);}soundPlayers.set(node,{audio,url,panner});$('soundFileName').textContent=data.fileName||'Audio importado';return true;}catch(error){console.warn('Audio unavailable',error);toast('No se pudo cargar el archivo de sonido');return false;}
+}
+function updateSpatialAudio(){if(!soundAudioContext)return;const listenerPosition=new THREE.Vector3();(isPlaying&&playCamera?playCamera:camera).getWorldPosition(listenerPosition);for(const [node,player] of soundPlayers){if(!player.panner)continue;const position=node.getWorldPosition(new THREE.Vector3());const p=player.panner;if(p.positionX){p.positionX.setTargetAtTime(position.x,soundAudioContext.currentTime,0.05);p.positionY.setTargetAtTime(position.y,soundAudioContext.currentTime,0.05);p.positionZ.setTargetAtTime(position.z,soundAudioContext.currentTime,0.05);p.orientationX.setTargetAtTime(listenerPosition.x-position.x,soundAudioContext.currentTime,0.05);p.orientationY.setTargetAtTime(listenerPosition.y-position.y,soundAudioContext.currentTime,0.05);p.orientationZ.setTargetAtTime(listenerPosition.z-position.z,soundAudioContext.currentTime,0.05);}else p.setPosition(position.x,position.y,position.z);}}
+function stopAllSounds(){for(const {audio} of soundPlayers.values()){audio.pause();try{audio.currentTime=0;}catch{}}}
+$('assetWorldEnvironment').onclick=()=>{ensure3DMode();addWorldEnvironment();};
+$('assetSound').onclick=()=>{ensure3DMode();addSoundNode();};
+$('assetParticles').onclick=()=>{ensure3DMode();addParticleNode();};
+$('soundFileInput').onchange=async event=>{const file=event.target.files?.[0];if(!file||!activeSoundNode)return;const assetId=`audio-${Date.now()}-${Math.random().toString(36).slice(2,8)}`;await storeModelAsset(assetId,file);const old=soundPlayers.get(activeSoundNode);if(old){old.audio.pause();URL.revokeObjectURL(old.url);soundPlayers.delete(activeSoundNode);}activeSoundNode.userData.sound={...(activeSoundNode.userData.sound||{}),assetId,fileName:file.name};await loadSoundForNode(activeSoundNode);updateInspector();scheduleSceneSave();event.target.value='';};
+$('chooseSoundFile').onclick=()=>{if(!selected||selected.userData.kind!=='sound'){toast('Selecciona un Audio Source');return;}activeSoundNode=selected;$('soundFileInput').click();};
+$('soundVolume').oninput=()=>{if(!selected||selected.userData.kind!=='sound')return;const s=selected.userData.sound||{};s.volume=Number($('soundVolume').value);selected.userData.sound=s;$('soundVolumeValue').textContent=s.volume.toFixed(1);const p=soundPlayers.get(selected);if(p)p.audio.volume=s.volume;scheduleSceneSave();};
+$('soundLoop').onchange=()=>{if(!selected||selected.userData.kind!=='sound')return;const s=selected.userData.sound||{};s.loop=$('soundLoop').checked;selected.userData.sound=s;const p=soundPlayers.get(selected);if(p)p.audio.loop=s.loop;scheduleSceneSave();};
+$('previewSoundBtn').onclick=async()=>{if(!selected||selected.userData.kind!=='sound')return;const ok=await loadSoundForNode(selected);if(!ok)return;const p=soundPlayers.get(selected);try{await soundAudioContext?.resume?.();await p.audio.play();}catch(error){console.warn(error);toast('El navegador bloqueó el audio; toca Probar otra vez');}};
+$('worldSkySelect').onchange=async()=>{if(!selected||selected.userData.kind!=='worldEnvironment')return;await setEnvironmentSky($('worldSkySelect').value);};
+$('worldAmbient').oninput=()=>{worldSettings.ambient=Number($('worldAmbient').value);applyWorldSettings(worldSettings);};
+$('worldAmbientColor').oninput=()=>{worldSettings.ambientColor=$('worldAmbientColor').value;applyWorldSettings(worldSettings);};
+$('worldSunIntensity').oninput=()=>{worldSettings.sunIntensity=Number($('worldSunIntensity').value);applyWorldSettings(worldSettings);};
+$('worldSkyBrightness').oninput=()=>{worldSettings.skyBrightness=Number($('worldSkyBrightness').value);applyWorldSettings(worldSettings);};
+$('worldShadows').onchange=()=>{worldSettings.shadows=$('worldShadows').checked;applyWorldSettings(worldSettings);};
+$('worldFogEnabled').onchange=()=>{worldSettings.fogEnabled=$('worldFogEnabled').checked;applyWorldSettings(worldSettings);};
+$('worldFogColor').oninput=()=>{worldSettings.fogColor=$('worldFogColor').value;applyWorldSettings(worldSettings);};
+for(const id of ['worldFogNear','worldFogFar'])$(id).onchange=()=>{worldSettings.fogNear=Number($('worldFogNear').value)||0;worldSettings.fogFar=Number($('worldFogFar').value)||1;applyWorldSettings(worldSettings);};
+$('particleCount').oninput=()=>{if(!selected||selected.userData.kind!=='particles')return;const old=selected.userData.particles||{};const replacement=createParticleNodeData(Number($('particleCount').value),Number(old.speed??1),Number(old.size??0.08),old.color||'#ffbb55');selected.geometry.dispose();selected.geometry=replacement.geometry;selected.userData.particles=replacement.config;updateParticleInspector(selected);scheduleSceneSave();};
+$('particleSpeed').oninput=()=>{if(!selected||selected.userData.kind!=='particles')return;selected.userData.particles.speed=Number($('particleSpeed').value);$('particleSpeedValue').textContent=Number($('particleSpeed').value).toFixed(1);scheduleSceneSave();};
+$('particleSize').oninput=()=>{if(!selected||selected.userData.kind!=='particles')return;selected.userData.particles.size=Number($('particleSize').value);selected.material.size=selected.userData.particles.size;scheduleSceneSave();};
+$('particleColor').oninput=()=>{if(!selected||selected.userData.kind!=='particles')return;selected.userData.particles.color=$('particleColor').value;selected.material.color.set($('particleColor').value);scheduleSceneSave();};
+function createParticleNodeData(count=80,speed=1,size=0.08,color='#ffbb55'){
+  const positions=new Float32Array(count*3),velocities=[];for(let i=0;i<count;i++){positions[i*3]=(Math.random()-.5)*1.6;positions[i*3+1]=Math.random()*1.8;positions[i*3+2]=(Math.random()-.5)*1.6;velocities.push((Math.random()-.5)*0.45,0.35+Math.random()*0.8,(Math.random()-.5)*0.45);}
+  const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.BufferAttribute(positions,3));return {geometry,config:{count,speed,size,color,velocities}};
+}
+function updateParticleInspector(node){if(!node)return;const p=node.userData.particles||{};$('particleCount').value=String(p.count||80);$('particleCountValue').textContent=String(p.count||80);$('particleSpeed').value=String(p.speed??1);$('particleSpeedValue').textContent=Number(p.speed??1).toFixed(1);$('particleSize').value=String(p.size??0.08);$('particleColor').value=p.color||'#ffbb55';}
 function addPointLight() {
   const light = new THREE.PointLight(0xffd995, 20, 13);
   light.position.set(0, 2.5, 0);
@@ -619,8 +700,8 @@ for (const [id, axis] of [['scaleX','x'],['scaleY','y'],['scaleZ','z']]) $(id).o
 $('deleteBtn').onclick = () => {
   if (selectedHud && is2D) { selectedHud.element.remove(); hudObjects.splice(hudObjects.indexOf(selectedHud),1); selectedHud=null; $('hudInspector').style.display='none';$('transformInspector').style.display='block';$('selectedName').textContent='2D Scene';refreshHudVisibility();refreshList();scheduleSceneSave();toast('Elemento HUD eliminado'); return; }
   if (!selected) { toast('Selecciona un objeto para eliminarlo'); return; }
-  transformControls.detach(); for(const child of [...selected.children]) scene.attach(child); scene.remove(selected); objects.splice(objects.indexOf(selected), 1);
-  selected = null; selectionBox.visible = false; $('selectedName').textContent = 'Properties'; refreshList(); toast('Objeto eliminado');
+  transformControls.detach();const deleting=selected;if(deleting.userData.kind==='worldEnvironment'){activeWorldEnvironment=null;worldSettings={...WORLD_DEFAULTS};applyWorldSettings(worldSettings);}if(deleting.userData.kind==='sound'){const player=soundPlayers.get(deleting);if(player){player.audio.pause();URL.revokeObjectURL(player.url);soundPlayers.delete(deleting);}}if(['worldEnvironment','sound'].includes(deleting.userData.kind)){for(const child of [...deleting.children]){child.geometry?.dispose?.();for(const m of(Array.isArray(child.material)?child.material:[child.material]))m?.dispose?.();deleting.remove(child);}}else for(const child of [...deleting.children])scene.attach(child);scene.remove(deleting);objects.splice(objects.indexOf(deleting),1);
+  selected=null;selectionBox.visible=false;choose(null);scheduleSceneSave();refreshList();toast('Objeto eliminado');
 };
 
 // Import GLB, GLTF, FBX and OBJ. FBX/OBJ are parsed from the chosen file; GLB is recommended for portable assets.
@@ -666,7 +747,7 @@ renderer.domElement.addEventListener('pointerup', (event) => {
 
 function persistScene(showToast=true) {
   try {
-    const data = { version: 10, environment: currentEnvironmentKey, htmlUi:htmlUiSource, objects: objects.filter((object) => ['box','sphere','plane','cylinder','cone','torus','2d','model','camera','light'].includes(object.userData.kind)).map((object) => ({ name: object.name, kind: object.userData.kind, position: object.position.toArray(), rotation: object.rotation.toArray(), scale: object.scale.toArray(), color: object.material?.color?.getHex?.() ?? 0x8b91ff, script: object.userData.script || '', scriptExports:object.userData.scriptExports||{}, materialOverride:object.userData.materialOverride||null, assetId:object.userData.assetId||'', assetExt:object.userData.assetExt||'', parent: objects.includes(object.parent) ? object.parent.name : null, main: !!object.userData.main, intensity: object.intensity, distance: object.distance })) , hud: hudObjects.map(({id,name,type,text,iconUrl,x,y,scale})=>({id,name,type,text,iconUrl,x,y,scale})) };
+    const data = { version: 11, environment: currentEnvironmentKey, worldSettings, htmlUi:htmlUiSource, objects: objects.filter((object) => ['box','sphere','plane','cylinder','cone','torus','2d','model','camera','light','worldEnvironment','sound','particles'].includes(object.userData.kind)).map((object) => ({ name: object.name, kind: object.userData.kind, position: object.position.toArray(), rotation: object.rotation.toArray(), scale: object.scale.toArray(), color: object.material?.color?.getHex?.() ?? 0x8b91ff, script: object.userData.script || '', scriptLanguage:object.userData.scriptLanguage||'javascript', scriptExports:object.userData.scriptExports||{}, materialOverride:object.userData.materialOverride||null, assetId:object.userData.assetId||'', assetExt:object.userData.assetExt||'', sound:object.userData.sound||null, particles:object.userData.particles?{count:object.userData.particles.count,speed:object.userData.particles.speed,size:object.userData.particles.size,color:object.userData.particles.color}:null, worldSettings:object.userData.kind==='worldEnvironment'?object.userData.worldSettings:null, parent: objects.includes(object.parent) ? object.parent.name : null, main: !!object.userData.main, intensity: object.intensity, distance: object.distance })) , hud: hudObjects.map(({id,name,type,text,iconUrl,x,y,scale})=>({id,name,type,text,iconUrl,x,y,scale})) };
     localStorage.setItem('magicmobile3d-scene-v8', JSON.stringify(data));
     if(showToast) toast('Escena, modelos y scripts guardados en este teléfono');
     return true;
@@ -675,6 +756,46 @@ function persistScene(showToast=true) {
 $('saveBtn').onclick = () => persistScene(true);
 
 // Colored JavaScript editor; textarea remains the actual editable surface.
+function transpileSpanishGameScript(source){
+  const lines=String(source||'').split(/\r?\n/);let context='init';let speed=4;const init=[],updates=[],events=[],errors=[];
+  lines.forEach((raw,index)=>{const line=raw.trim();if(!line||line.startsWith('#')||line.startsWith('//'))return;let m;
+    if(/^al iniciar:?$/i.test(line)||/^al comenzar:?$/i.test(line)){context='init';return;}
+    if(/^al actualizar:?$/i.test(line)||/^en cada fotograma:?$/i.test(line)){context='update';return;}
+    if((m=line.match(/^al tocar\s+["'](.+?)["']:?$/i))){context='event';events.push({button:m[1],code:[]});return;}
+    if(/^fin$/i.test(line)){context='init';return;}
+    if((m=line.match(/^velocidad\s+([0-9]+(?:\.[0-9]+)?)$/i))){speed=Number(m[1]);continue;}
+    let target=context==='update'?updates:context==='event'?(events[events.length-1]?.code||init):init;
+    if(/^activar joystick$/i.test(line)||/^joystick activar$/i.test(line)){init.push('api.enableJoystick();');continue;}
+    if((m=line.match(/^mover\s+([xyz])\s+con\s+(joystick\.x|joystick\.y)$/i))){updates.push(`object.position.${m[1].toLowerCase()} += api.joystick.${m[2].slice(-1)} * velocidad * delta;`);continue;}
+    if((m=line.match(/^rotar\s+([xyz])\s+(-?[0-9]+(?:\.[0-9]+)?)\s+grados?$/i))){init.push(`object.rotation.${m[1].toLowerCase()} = THREE.MathUtils.degToRad(${Number(m[2])});`);continue;}
+    if((m=line.match(/^crear\s+(cubo|esfera|cilindro|cono|toroide)(?:\s+["'](.+?)["'])?$/i))){const fn={cubo:'addCube',esfera:'addSphere',cilindro:'addCylinder',cono:'addCone',toroide:'addTorus'}[m[1].toLowerCase()];init.push(`api.${fn}(${JSON.stringify(m[2]||m[1])});`);continue;}
+    if((m=line.match(/^mostrar\s+texto\s+["'](.+?)["']\s+en\s+x\s+(\d+(?:\.\d+)?)\s+y\s+(\d+(?:\.\d+)?)$/i))){init.push(`api.addHudText(${JSON.stringify(m[1])}, ${Number(m[2])}, ${Number(m[3])});`);continue;}
+    if((m=line.match(/^reproducir animaci[oó]n\s+["'](.+?)["']$/i))){init.push(`api.playAnimation(object, ${JSON.stringify(m[1])});`);continue;}
+    if((m=line.match(/^(?:mostrar|escribir) mensaje\s+["'](.+?)["']$/i))){target.push(`api.log(${JSON.stringify(m[1])});`);continue;}
+    errors.push(`Línea ${index+1}: no reconozco «${line}». Usa los ejemplos del panel.`);
+  });
+  if(errors.length)return {code:'',errors};
+  const code=[`const velocidad = Number(api.exportValue('velocidad', ${speed}));`,...init];
+  if(updates.length)code.push('api.onUpdate(({ object, delta }) => {',...updates.map(line=>'  '+line),'});');
+  for(const event of events){if(!event.button)continue;code.push(`api.onHudClick(${JSON.stringify(event.button)}, () => {`,...event.code.map(line=>'  '+line),'});');}
+  return {code:code.join('\n'),errors:[]};
+}
+const spanishStarter=`# Controlador sencillo en Español Magic
+# Las palabras de este archivo se traducen a JavaScript al ejecutar.
+al iniciar
+  activar joystick
+  velocidad 4.5
+fin
+al actualizar
+  mover x con joystick.x
+  mover z con joystick.y
+fin`;
+const aiJsPrompt=`Escribe un SCRIPT DE JUEGO en JavaScript estándar (ECMAScript), NO HTML, NO CSS y NO <script> tags. Devuelve solo un bloque de código JavaScript para pegar en MagicMobile3D > JavaScript. Es un script de objeto Three.js ejecutado dentro de una función con la variable api y THREE. Para movimiento continuo usa api.onUpdate(({object,delta}) => { ... }); para movimiento táctil usa api.enableJoystick() y api.joystick.x / api.joystick.y; el objeto actual es api.object. Usa api.playAnimation(object, 'Nombre') si hace falta; para botones HTML usa api.onUiAction('start', () => ...), y para botones HUD api.onHudClick('PAUSA', () => ...). Audio: api.playSound('Audio Source 1'); partículas: api.addParticles(). No uses imports ni devuelvas HTML/CSS ni accedas a document/window. Declara variables dentro del script. Solicitud del juego: `;
+$('aiPromptBtn').onclick=async()=>{const prompt=aiJsPrompt+(window.prompt('¿Qué script de juego quieres pedir?','un controlador táctil que mueva al jugador')||'un controlador de juego');try{await navigator.clipboard.writeText(prompt);toast('Prompt copiado: pégalo en tu IA');}catch{window.prompt('Copia este prompt para tu IA:',prompt);}};
+function openSpanishScript(){if(isPlaying)stopPlay();if(!selected){toast('Selecciona el objeto que llevará el script');return;}htmlMode=false;spanishMode=true;if(selected.userData.scriptLanguage!=='espanol'){selected.userData.scriptLanguage='espanol';selected.userData.script=spanishStarter;}$('tabSpanish').classList.add('active');$('tabCoding').classList.remove('active');$('tabHtml').classList.remove('active');$('codePanel').classList.add('open');$('scriptTarget').textContent='Script español · se traduce a JavaScript';$('codeEditor').value=selected.userData.script||spanishStarter;$('codeEditor').classList.remove('html-code');$('playerTemplateBtn').style.display='none';$('htmlTemplateBtn').style.display='none';$('spanishTemplateBtn').style.display='inline-block';$('runCodeBtn').textContent='▶ Ejecutar script';$('codeOutput').textContent='Comandos: activar joystick · velocidad 4 · mover x/z con joystick.x/y · rotar · crear cubo · mostrar texto.';updateCodeHighlight();renderSpanishPreview();};
+function renderSpanishPreview(){if(!spanishMode)return;const result=transpileSpanishGameScript($('codeEditor').value);$('codeOutput').textContent=result.errors.length?result.errors.join(' | '):`Traducido a JavaScript:\n${result.code}`;}
+$('spanishTemplateBtn').onclick=()=>{if(!selected)return;$('codeEditor').value=spanishStarter;selected.userData.scriptLanguage='espanol';selected.userData.script=spanishStarter;renderSpanishPreview();toast('Controlador en Español listo');};
+$('tabSpanish').onclick=openSpanishScript;
 const htmlUiStarter=`<!-- Botones disparan eventos magicmobile:ui-action; programa la lógica del juego en JavaScript. -->
 <div style="position:absolute;top:6%;left:50%;transform:translateX(-50%);padding:16px 22px;background:#10131ddd;border:1px solid #9bb8ff;border-radius:12px;color:white;text-align:center;font-family:Arial;min-width:190px">
   <h2 style="margin:0 0 10px">Mi juego</h2>
@@ -697,13 +818,13 @@ function renderHtmlUi(){
 }
 function refreshHtmlUiVisibility(){const layer=$('htmlGameLayer');const preview=htmlMode&&$('codePanel').classList.contains('open');layer.style.display=(isPlaying||preview)?'block':'none';layer.style.pointerEvents=(isPlaying||preview)?'none':'none';layer.classList.toggle('html-ui-preview',preview);}
 function applyHtmlUi(showToast=true){htmlUiSource=$('codeEditor').value;renderHtmlUi();refreshHtmlUiVisibility();if(typeof persistScene==='function')scheduleSceneSave();if(showToast)toast('Interfaz HTML aplicada; botones envían acciones al juego');}
-function openHtmlUi(){if(isPlaying)stopPlay();htmlMode=true;$('tabHtml').classList.add('active');$('tabCoding').classList.remove('active');$('codePanel').classList.add('open');$('scriptTarget').textContent='HTML UI · pantalla y botones';$('codeEditor').value=htmlUiSource;$('codeEditor').classList.add('html-code');$('codeEditor').disabled=false;$('playerTemplateBtn').style.display='none';$('htmlTemplateBtn').style.display='inline-block';$('runCodeBtn').textContent='✓ Aplicar HTML';$('codeOutput').textContent='HTML seguro para pantallas/HUD. Los botones aceptan data-action; conserva JavaScript para la lógica.';updateCodeHighlight();renderHtmlUi();refreshHtmlUiVisibility();}
+function openHtmlUi(){if(isPlaying)stopPlay();htmlMode=true;spanishMode=false;$('tabHtml').classList.add('active');$('tabCoding').classList.remove('active');$('tabSpanish').classList.remove('active');$('codePanel').classList.add('open');$('scriptTarget').textContent='HTML UI · solo interfaz visual';$('codeEditor').value=htmlUiSource;$('codeEditor').classList.add('html-code');$('codeEditor').disabled=false;$('playerTemplateBtn').style.display='none';$('htmlTemplateBtn').style.display='inline-block';$('spanishTemplateBtn').style.display='none';$('runCodeBtn').textContent='✓ Aplicar HTML';$('codeOutput').textContent='HTML seguro para pantallas/HUD. Los botones aceptan data-action; conserva JavaScript para la lógica.';updateCodeHighlight();renderHtmlUi();refreshHtmlUiVisibility();}
 $('htmlTemplateBtn').onclick=()=>{$('codeEditor').value=htmlUiStarter;applyHtmlUi(false);updateCodeHighlight();toast('Plantilla HTML lista para editar');};
 $('tabHtml').onclick=openHtmlUi;
-$('htmlGameLayer').addEventListener('click',event=>{const button=event.target.closest('[data-action]');if(!button||!isPlaying)return;const action=button.dataset.action;window.dispatchEvent(new CustomEvent('magicmobile:ui-action',{detail:{action,text:button.textContent.trim()}}));});
+$('htmlGameLayer').addEventListener('click',event=>{const button=event.target.closest('[data-action]');if(!button||!isPlaying)return;const action=button.dataset.action;window.dispatchEvent(new CustomEvent('magicmobile:ui-action',{detail:{action,text:button.textContent.trim()}}));for(const fn of(uiActionCallbacks.get(action)||[])){try{fn({action,text:button.textContent.trim()});}catch(error){console.error('UI action callback error',error);}}});
 function escapeHtml(text){return String(text).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
 function updateCodeHighlight(){
-  if(htmlMode){$('codeHighlight').style.visibility='hidden';$('codeEditor').style.color='#d7e4ff';$('codeEditor').style.webkitTextFillColor='#d7e4ff';return;}
+  if(htmlMode||spanishMode){$('codeHighlight').style.visibility='hidden';$('codeEditor').style.color=htmlMode?'#d7e4ff':'#d8e5ff';$('codeEditor').style.webkitTextFillColor=htmlMode?'#d7e4ff':'#d8e5ff';return;}
   $('codeHighlight').style.visibility='visible';$('codeEditor').style.color='transparent';$('codeEditor').style.webkitTextFillColor='transparent';
   const text=$('codeEditor').value;
   const token=/\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\b(?:const|let|var|function|return|if|else|for|while|new|true|false|null|async|await|class|this|throw|try|catch)\b|\b\d+(?:\.\d+)?\b|\b(?:api|Math|THREE)\b/g;
@@ -749,8 +870,9 @@ async function restoreImportedModels(){
 }
 $('codeEditor').oninput = () => {
   if(htmlMode){htmlUiSource=$('codeEditor').value;renderHtmlUi();refreshHtmlUiVisibility();scheduleSceneSave();return;}
+  if(spanishMode){if(!selected)return;selected.userData.scriptLanguage='espanol';selected.userData.script=$('codeEditor').value;renderSpanishPreview();scheduleSceneSave();return;}
   if (!selected) return;
-  selected.userData.script = $('codeEditor').value;
+  selected.userData.scriptLanguage='javascript';selected.userData.script = $('codeEditor').value;
   renderExportFields(selected);
   updateCodeHighlight();
   refreshList();
@@ -765,10 +887,17 @@ function makeScriptApi(target) {
     animationNames: (object=target) => (object.userData.animationClips||object.animations||[]).map(c=>c.name),
     addCube: (name = 'Cube from script') => addPrimitive('box', String(name)),
     addSphere: (name = 'Sphere from script') => addPrimitive('sphere', String(name)),
+    addCylinder: (name='Cylinder from script') => addPrimitive('cylinder',String(name)),
+    addCone: (name='Cone from script') => addPrimitive('cone',String(name)),
+    addTorus: (name='Torus from script') => addPrimitive('torus',String(name)),
     addHudText: (text = 'HUD', x = 5, y = 5) => { const h=addHudWidget('text',String(text));h.x=Number(x);h.y=Number(y);h.element.style.left=`${h.x}%`;h.element.style.top=`${h.y}%`;refreshHudVisibility();return h; },
     addHudButton: (text = 'BUTTON', x = 75, y = 80, iconUrl = '') => { const h=addHudWidget('button',String(text),String(iconUrl));h.x=Number(x);h.y=Number(y);h.element.style.left=`${h.x}%`;h.element.style.top=`${h.y}%`;refreshHudVisibility();return h; },
     addHudImage: (url, x = 5, y = 5) => { const h=addHudWidget('image','',String(url));h.x=Number(x);h.y=Number(y);h.element.style.left=`${h.x}%`;h.element.style.top=`${h.y}%`;refreshHudVisibility();return h; },
     onHudClick: (buttonText, callback) => { if(typeof callback==='function'){const key=String(buttonText);const list=hudClickCallbacks.get(key)||[];list.push(callback);hudClickCallbacks.set(key,list);} },
+    onUiAction: (action,callback) => {if(typeof callback==='function'){const key=String(action);const list=uiActionCallbacks.get(key)||[];list.push(callback);uiActionCallbacks.set(key,list);}},
+    playSound: async (nodeOrName=target) => {const node=nodeOrName?.userData?.kind==='sound'?nodeOrName:objects.find(o=>o.userData.kind==='sound'&&(o.name===String(nodeOrName)||o.userData.sound?.fileName===String(nodeOrName)));if(!node)return false;const ok=await loadSoundForNode(node);if(!ok)return false;const player=soundPlayers.get(node);player.audio.loop=!!node.userData.sound.loop;player.audio.volume=Number(node.userData.sound.volume??1);await soundAudioContext?.resume?.();await player.audio.play();return true;},
+    setWorldEnvironment: (settings={}) => {worldSettings={...worldSettings,...settings};applyWorldSettings(worldSettings);return {...worldSettings};},
+    addParticles: () => addParticleNode(),
     move: (x = 0, y = 0, z = 0) => { target.position.set(Number(x), Number(y), Number(z)); if (selected === target) updateInspector(); },
     moveSelected: (x = 0, y = 0, z = 0) => { if (selected) { selected.position.set(Number(x), Number(y), Number(z)); updateInspector(); } },
     rotate: (x = 0, y = 0, z = 0) => target.rotation.set(THREE.MathUtils.degToRad(Number(x)), THREE.MathUtils.degToRad(Number(y)), THREE.MathUtils.degToRad(Number(z))),
@@ -784,7 +913,8 @@ async function runObjectScript(object, showOutput = true) {
   if (!source.trim()) return;
   const api = makeScriptApi(object);
   try {
-    const execute = new Function('api', 'THREE', `return (async()=>{\n${source}\n})()`);
+    let executableSource=source;if(object.userData.scriptLanguage==='espanol'){const result=transpileSpanishGameScript(source);if(result.errors.length)throw new Error(result.errors.join(' | '));executableSource=result.code;}
+    const execute = new Function('api', 'THREE', `return (async()=>{\n${executableSource}\n})()`);
     await execute(api, THREE);
     if (showOutput) { $('codeOutput').textContent = `Script de ${object.name} ejecutado.`; toast('Script ejecutado'); }
   } catch (error) {
@@ -824,7 +954,7 @@ api.onUpdate(({ object, delta }) => {
 api.log('Player listo: joystick y animaciones Idle/Walk');`;
 $('playerTemplateBtn').onclick = () => {
   if (!selected) { toast('Selecciona primero el objeto que será el jugador'); return; }
-  selected.userData.script = playerJoystickTemplate;
+  selected.userData.scriptLanguage='javascript';selected.userData.script = playerJoystickTemplate;
   $('codeEditor').value = playerJoystickTemplate;
   updateCodeHighlight();renderExportFields(selected);
   $('scriptTarget').textContent = `JavaScript · ${selected.name}`;
@@ -835,10 +965,10 @@ $('playerTemplateBtn').onclick = () => {
 function openCode() {
   if (isPlaying) stopPlay();
   if (!selected) { toast('Selecciona el objeto que llevará este script'); return; }
-  htmlMode=false;$('tabCoding').classList.add('active');$('tabHtml').classList.remove('active');$('codeEditor').classList.remove('html-code');$('playerTemplateBtn').style.display='inline-block';$('htmlTemplateBtn').style.display='none';$('runCodeBtn').textContent='▶ Ejecutar';
+  const previousLanguage=selected.userData.scriptLanguage||'javascript';htmlMode=false;spanishMode=false;$('tabCoding').classList.add('active');$('tabHtml').classList.remove('active');$('tabSpanish').classList.remove('active');$('codeEditor').classList.remove('html-code');$('playerTemplateBtn').style.display='inline-block';$('htmlTemplateBtn').style.display='none';$('spanishTemplateBtn').style.display='none';$('runCodeBtn').textContent='▶ Ejecutar JavaScript';
   $('codePanel').classList.add('open');
-  $('scriptTarget').textContent = `JavaScript · ${selected.name}`;
-  $('codeEditor').value = selected.userData.script || '';
+  $('scriptTarget').textContent = `JavaScript (ECMAScript) · ${selected.name} · no HTML`;
+  if(previousLanguage==='espanol'){const translated=transpileSpanishGameScript(selected.userData.script||'');$('codeEditor').value=translated.errors.length?'// No se pudo traducir el script español\n':translated.code;selected.userData.scriptLanguage='javascript';}else $('codeEditor').value=selected.userData.script||'';
   refreshHtmlUiVisibility();updateCodeHighlight();renderExportFields(selected);
   $('codeEditor').focus();
 }
@@ -847,8 +977,9 @@ $('closeCodeBtn').onclick = () => {$('codePanel').classList.remove('open');refre
 $('runCodeBtn').onclick = async () => {
   if(htmlMode){applyHtmlUi(true);return;}
   if (!selected) { toast('Selecciona un objeto antes de ejecutar'); return; }
-  selected.userData.script = $('codeEditor').value;
-  try { await runObjectScript(selected, true); refreshList(); }
+  selected.userData.scriptLanguage=spanishMode?'espanol':'javascript';selected.userData.script=$('codeEditor').value;
+  if(spanishMode){const result=transpileSpanishGameScript(selected.userData.script);if(result.errors.length){$('codeOutput').textContent=result.errors.join(' | ');toast('Revisa los comandos del Script español');return;}}
+  try { await runObjectScript(selected, true); refreshList();scheduleSceneSave(); }
   catch (error) { console.error(error); }
 };
 
@@ -858,7 +989,7 @@ function enterPlay() {
   $('codePanel').classList.remove('open');
   disableJoystick();
   runtimeCallbacks = [];
-  hudClickCallbacks.clear();
+  hudClickCallbacks.clear();uiActionCallbacks.clear();
   isPlaying = true;
   snapshotPlayState();
   savedEditorVisibility = { grid3D: grid3D.visible, grid2D: grid2D.visible, axes3D: axes3D.visible };
@@ -883,6 +1014,7 @@ function enterPlay() {
   playStartTime = performance.now();
   lastFrameTime = playStartTime;
   $('statusText').textContent = 'Ejecutando scripts de la escena';
+  for(const node of objects.filter(o=>o.userData.kind==='sound'&&o.userData.sound?.assetId)){loadSoundForNode(node).then(async ok=>{if(ok&&isPlaying){const player=soundPlayers.get(node);player.audio.loop=!!node.userData.sound.loop;player.audio.volume=THREE.MathUtils.clamp(Number(node.userData.sound.volume??1),0,1);await soundAudioContext?.resume?.();return player.audio.play();}}).catch(error=>console.warn('Play audio failed',error));}
   for (const object of [...objects]) {
     if (object.userData.script?.trim()) runObjectScript(object, false).catch((error) => { console.error(error); toast(`Error en script ${object.name}`); });
   }
@@ -893,6 +1025,7 @@ function stopPlay() {
   isPlaying = false;
   runtimeCallbacks = [];
   disableJoystick();
+  stopAllSounds();
   restorePlayState();
   if(is2D&&saved2DEnvironment){scene.background=new THREE.Color(0x202329);scene.environment=null;}
   $('workspace').classList.remove('game-mode');
@@ -942,6 +1075,8 @@ function animate(now = performance.now()) {
     const time = (now - playStartTime) / 1000;
     lastFrameTime = now;
     for(const {mixer} of animationMixers.values()) mixer.update(delta);
+    for(const object of objects)if(object.userData.kind==='particles')updateParticleNode(object,delta);
+    if(soundPlayers.size)updateSpatialAudio();
     if(isPlaying) for (const { target, callback } of runtimeCallbacks) {
       try { callback({ object: target, time, delta, THREE }); }
       catch (error) { console.error('onUpdate script error', error); }

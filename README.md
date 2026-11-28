@@ -33,3 +33,23 @@ Usa Guardar para persistir escena, jerarquía, HUD, referencias de assets, scrip
 - Added a separate HTML UI editor with a live in-editor preview and a safe HUD/menu starter template. HTML is used for the screen layout; JavaScript remains available for gameplay behavior. Buttons can emit `magicmobile:ui-action` events using `data-action`.
 - Added four offline Poly Haven CC0 PBR sets at 1K: Oak Wood Planks, Rusty Metal, Brick 4, and Grass Ground. Each includes base color, OpenGL normal, and roughness maps.
 - Added Cylinder, Cone, and Torus mesh assets; Duplicate and Reset Transform actions; and a 0.5-unit translation snap toggle.
+
+## v0.12.0: HUD canvas, WorldEnvironment3D, audio, particles and Spanish scripts
+- HUD widgets are explicitly overlaid on the 2D viewport/grid, editable by touch, and an empty-canvas hint points to Assets > HUD Text / HUD Button.
+- JavaScript tab is labeled ECMAScript/gameplay (not HTML). HTML UI stays separate; its `data-action` buttons can be handled with `api.onUiAction`. Prompt IA copies clear instructions to request JavaScript only.
+- New Script español mode translates a small documented command language to JavaScript. Example:
+
+```text
+al iniciar
+  activar joystick
+  velocidad 4.5
+fin
+al actualizar
+  mover x con joystick.x
+  mover z con joystick.y
+fin
+```
+
+- New WorldEnvironment3D node controls HDRI, ambient color/intensity, direct sun brightness, sky brightness, fog, and renderer shadows.
+- Audio Source accepts local audio files, saves them in IndexedDB, supports volume/loop/test playback and 3D attenuation when Web Audio spatial panning is available.
+- GPUParticles3D-style point particles are a lightweight mobile-friendly Three.js points system with editable count, speed, size and color.
