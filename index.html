@@ -9,79 +9,62 @@
 <body>
   <div id="app" class="editor-app">
     <header class="topbar">
-      <div class="top-icons">
-        <button class="top-icon active" aria-label="Menú">▦</button>
-        <button class="top-icon" id="saveBtn" aria-label="Guardar escena">▣</button>
-        <button class="top-icon" aria-label="Crear objeto" data-add="box">⬡</button>
-        <button class="top-icon" aria-label="Assets">▤</button>
-        <button class="top-icon" aria-label="Exportar">⇩</button>
-      </div>
-      <button class="build-button">▣ <span>Proyecto móvil</span> ▾</button>
+      <button id="objectsToggle" class="top-action">☷ Objetos</button>
+      <strong>MagicMobile3D</strong>
+      <div class="top-spacer"></div>
+      <button id="saveBtn" class="top-action">Guardar</button>
       <button id="playBtn" class="play-button">▶ Play</button>
-      <div class="top-status"><span>MagicMobile3D</span><span class="quality">◉ Lite ▾</span></div>
     </header>
-
     <nav class="editor-tabs">
-      <button id="menuBtn" class="panel-tab active">Objetos</button>
-      <button class="editor-tab active">3D Editor</button>
-      <button class="editor-tab">Game</button>
-      <button class="editor-tab">Coding</button>
-      <span class="tab-spacer"></span>
-      <button class="tiny-tool" aria-label="Vista">◩</button>
-      <button class="tiny-tool" aria-label="Más">⋮</button>
-      <span class="properties-tab">Properties</span>
-      <button class="tiny-tool" aria-label="Más propiedades">⋮</button>
+      <button id="tab3d" class="editor-tab active">3D Editor</button>
+      <button id="tab2d" class="editor-tab">2D</button>
+      <button id="tabGame" class="editor-tab">Game</button>
+      <button id="tabCoding" class="editor-tab">Coding</button>
     </nav>
-
-    <main class="workspace">
+    <main id="workspace" class="workspace">
       <aside id="drawer" class="drawer open">
-        <div class="panel-heading"><b>Objects</b><button id="objectsBtn" class="panel-menu">⋮</button></div>
+        <div class="panel-heading"><b>Objects</b></div>
         <div id="objectList" class="object-list"></div>
-        <button id="importBtn" class="import-model">＋ Import GLB / GLTF</button>
-        <input id="fileInput" type="file" accept=".glb,.gltf,model/gltf-binary,model/gltf+json" hidden />
+        <button id="importBtn" class="import-model">＋ Import GLB / GLTF / FBX / OBJ</button>
+        <input id="fileInput" type="file" accept=".glb,.gltf,.fbx,.obj,model/gltf-binary,model/gltf+json,application/octet-stream,text/plain" hidden />
         <div class="add-tools">
           <button data-add="box">＋ Cube</button>
           <button data-add="sphere">＋ Sphere</button>
           <button data-add="plane">＋ Plane</button>
-          <button id="lightsBtn">＋ Light</button>
+          <button id="addLightBtn">＋ Light</button>
+          <button id="add2DShape" class="only-2d">＋ 2D Shape</button>
         </div>
       </aside>
-
       <section id="viewport" class="viewport">
         <div id="loading">Iniciando visor 3D…</div>
-        <div class="viewport-toolbar"><button id="moveTool" class="tool-selected" aria-label="Mover">✥</button><button id="rotateTool" aria-label="Rotar">⟳</button><button id="scaleTool" aria-label="Escalar">⤢</button><button id="focusTool" aria-label="Enfocar selección">◎</button></div>
+        <div id="viewportToolbar" class="viewport-toolbar">
+          <button id="moveTool" class="tool-selected" aria-label="Mover">✥</button>
+          <button id="rotateTool" aria-label="Rotar">⟳</button>
+          <button id="scaleTool" aria-label="Escalar">⤢</button>
+          <button id="focusTool" aria-label="Enfocar selección">◎</button>
+        </div>
         <div id="viewerHint">Arrastra para orbitar · pellizca para acercar</div>
         <div id="axis" aria-hidden="true">X <i>●</i> Y <em>●</em> Z <b>●</b></div>
-        <div class="view-label">Scene View</div>
+        <div id="viewLabel" class="view-label">Scene View</div>
         <section id="codePanel" class="code-panel">
-          <div class="code-head"><b>JavaScript · Script de escena</b><div><button id="runCodeBtn" class="run-code">▶ Ejecutar</button><button id="closeCodeBtn" class="close-code">×</button></div></div>
-          <textarea id="codeEditor" spellcheck="false" autocapitalize="off" autocomplete="off">// API disponible: api.addCube(nombre), api.moveSeleccionado(x,y,z), api.setColor(hex), api.log(texto)
-const cubo = api.addCube('Mi primer objeto');
-api.moveSeleccionado(0, 0.5, 0);
-api.log('¡Script ejecutado!');</textarea>
-          <div id="codeOutput" class="code-output">Listo para ejecutar JavaScript.</div>
+          <div class="code-head"><b id="scriptTarget">JavaScript · selecciona un objeto</b><div><button id="runCodeBtn" class="run-code">▶ Ejecutar script</button><button id="closeCodeBtn" class="close-code">×</button></div></div>
+          <textarea id="codeEditor" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="// Escribe JavaScript para el objeto seleccionado\n// API: api.addCube(nombre), api.move(x,y,z), api.setColor(hex), api.log(texto)"></textarea>
+          <div id="codeOutput" class="code-output">El script se guarda en el objeto seleccionado.</div>
         </section>
-        <div id="gameOverlay" class="game-overlay"><button id="stopPlayBtn">■ Detener juego</button><span>Vista previa de la escena</span></div>
+        <div id="gameOverlay" class="game-overlay"><button id="stopPlayBtn">■ Salir de Play</button><span>Vista de juego</span></div>
       </section>
-
       <aside id="inspector" class="inspector open">
-        <div class="panel-heading"><b id="selectedName">Properties</b><button id="closeInspector" class="panel-menu">⋮</button></div>
+        <div class="panel-heading"><b id="selectedName">Properties</b></div>
         <div class="inspector-section"><b>Transform</b>
-          <label>Position</label>
-          <div class="vector-row"><span>X</span><input id="posX" type="number" step="0.1"/><span>Y</span><input id="posY" type="number" step="0.1"/><span>Z</span><input id="posZ" type="number" step="0.1"/></div>
+          <label>Position</label><div class="vector-row"><span>X</span><input id="posX" type="number" step="0.1"/><span>Y</span><input id="posY" type="number" step="0.1"/><span>Z</span><input id="posZ" type="number" step="0.1"/></div>
           <label>Rotation °</label><div class="vector-row"><span>X</span><input id="rotX" type="number" step="5"/><span>Y</span><input id="rotY" type="number" step="5"/><span>Z</span><input id="rotZ" type="number" step="5"/></div>
           <label>Scale</label><div class="vector-row"><span>X</span><input id="scaleX" type="number" step="0.1"/><span>Y</span><input id="scaleY" type="number" step="0.1"/><span>Z</span><input id="scaleZ" type="number" step="0.1"/></div>
         </div>
+        <button id="objectScriptBtn" class="script-object-btn">{ } JavaScript de este objeto</button>
         <button id="deleteBtn" class="danger-btn">Eliminar objeto</button>
       </aside>
     </main>
-
-    <footer class="bottom-dock">
-      <button class="dock-tab active" data-dock="Files">Files</button>
-      <button class="dock-tab" data-dock="Terminal">Terminal</button>
-      <span id="dockContent">Escena actual · modelos y recursos</span>
-      <button class="tiny-tool">⛶</button><button class="tiny-tool">⋮</button>
-    </footer>
+    <footer class="statusbar"><span id="statusText">Escena lista</span><span id="modeStatus">Modo 3D</span></footer>
     <div id="toast" role="status"></div>
   </div>
   <script type="module" src="/src/main.js"></script>

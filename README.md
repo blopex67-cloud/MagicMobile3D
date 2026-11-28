@@ -1,26 +1,16 @@
 # MagicMobile3D
 
-Editor 3D móvil original en HTML, CSS y JavaScript con Three.js y Cordova. Toma como referencia general la organización de editores 3D para teléfono, sin copiar su marca, código o recursos.
+Editor de creación 3D/2D para Android hecho con HTML, CSS y JavaScript, usando Three.js y Cordova.
 
-## Funciones disponibles en esta etapa
-- Interfaz horizontal con jerarquía, visor 3D, propiedades, Files y Terminal.
-- Escena inicial sin coche: cubo editable, cámara y luz de referencia.
-- Gizmos reales de mover, rotar y escalar; selección táctil en el viewport.
-- Inspector editable de posición, rotación y escala.
-- Añadir cubos, esferas, planos y luces.
-- Importar modelos GLB/GLTF; se recomienda GLB autocontenido. Los archivos GLTF con recursos externos pueden necesitar sus dependencias por separado.
-- Editor de JavaScript con API para crear/mover objetos y ejecutar scripts.
-- Vista previa básica de la escena con Play/Stop.
-- Guardado local de objetos básicos.
-- GitHub Actions compila y publica un APK debug.
+## Funciones de esta versión
+- Modo Play: oculta cuadrículas, ejes, selección y gizmos; Play se puede detener desde el botón superior o «Salir de Play».
+- Scripts JavaScript asociados a cada objeto: selecciona el objeto y abre «JavaScript de este objeto» o la pestaña Coding. El script queda guardado en el objeto y se ejecuta al iniciar Play.
+- API inicial de scripts: `api.object`, `api.addCube(nombre)`, `api.addSphere(nombre)`, `api.move(x,y,z)`, `api.moveSelected(x,y,z)`, `api.rotate(x,y,z)`, `api.setColor(hex)`, `api.onUpdate(({object,time,delta,THREE}) => {})` y `api.log(...)`.
+- Importar GLB, GLTF, FBX y OBJ. GLB es preferible para recursos autocontenidos; materiales/texturas externos de FBX/OBJ/GLTF pueden necesitar recursos junto al archivo.
+- Modo 2D con vista ortográfica, cuadrícula XY y formas 2D editables.
+- Gizmos de mover, rotar y escalar y campos de transformación.
+- Acciones visibles vinculadas a funciones; se retiraron controles decorativos sin acción.
+- Guardado local de primitives y scripts.
 
-## Desarrollo local
-```sh
-npm install
-npm run build
-npx cordova platform add android@14.0.1
-npx cordova plugin add cordova-plugin-screen-orientation@3.0.4
-npx cordova build android --debug
-```
-
-La vista Play es una previsualización inicial; exportación de juegos, escenas persistentes con todos los recursos y herramientas de desarrollo más avanzadas quedan para siguientes etapas.
+## Build Android
+GitHub Actions compila el APK debug y lo publica como archivo directo en la Release correspondiente.
