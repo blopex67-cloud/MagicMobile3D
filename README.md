@@ -1,21 +1,26 @@
 # MagicMobile3D
 
-Editor 3D móvil original, construido con HTML, CSS, JavaScript, Three.js y Cordova. Inspirado en la categoría de editores 3D para teléfono; no utiliza la marca ni recursos de terceros propietarios.
+Editor 3D móvil original en HTML, CSS y JavaScript con Three.js y Cordova. Toma como referencia general la organización de editores 3D para teléfono, sin copiar su marca, código o recursos.
 
-## Funciones iniciales
-- Visor 3D y cámara orbitable mediante gestos táctiles.
+## Funciones disponibles en esta etapa
+- Interfaz horizontal con jerarquía, visor 3D, propiedades, Files y Terminal.
+- Escena inicial sin coche: cubo editable, cámara y luz de referencia.
+- Gizmos reales de mover, rotar y escalar; selección táctil en el viewport.
+- Inspector editable de posición, rotación y escala.
 - Añadir cubos, esferas, planos y luces.
-- Seleccionar elementos desde la jerarquía y editar posición.
-- Importar archivos GLB/GLTF desde el dispositivo.
-- Guardar una escena básica localmente.
-- Workflow de GitHub Actions para generar APK debug.
+- Importar modelos GLB/GLTF; se recomienda GLB autocontenido. Los archivos GLTF con recursos externos pueden necesitar sus dependencias por separado.
+- Editor de JavaScript con API para crear/mover objetos y ejecutar scripts.
+- Vista previa básica de la escena con Play/Stop.
+- Guardado local de objetos básicos.
+- GitHub Actions compila y publica un APK debug.
 
-## Desarrollo
+## Desarrollo local
 ```sh
 npm install
 npm run build
 npx cordova platform add android@14.0.1
+npx cordova plugin add cordova-plugin-screen-orientation@3.0.4
 npx cordova build android --debug
 ```
 
-El APK generado por Actions aparece como artefacto descargable del workflow.
+La vista Play es una previsualización inicial; exportación de juegos, escenas persistentes con todos los recursos y herramientas de desarrollo más avanzadas quedan para siguientes etapas.
