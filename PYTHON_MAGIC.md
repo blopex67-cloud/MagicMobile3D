@@ -1,4 +1,4 @@
-# Python 3 en MagicMobile3D (v0.17.0)
+# Python 3 en MagicMobile3D (v0.17.1)
 
 **Python 3 es el único lenguaje de programación para la lógica del juego.** Los scripts se ejecutan en el intérprete Skulpt incluido localmente en la APK. El panel **Interfaz HTML** es una herramienta separada para diseñar la apariencia de menús, no un segundo lenguaje para programar gameplay. No hace falta internet para ejecutar Python.
 

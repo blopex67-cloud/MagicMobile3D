@@ -1,4 +1,4 @@
-# MagicMobile3D v0.17.0
+# MagicMobile3D v0.17.1
 
 Editor Android de escenas y juegos 3D hecho con Three.js, HTML/CSS y Cordova. Para los scripts de juego, **Python es ahora el único lenguaje disponible**. El editor HTML aparte solo diseña la apariencia de menús e interfaces; no es un segundo lenguaje de gameplay.
 
@@ -19,6 +19,10 @@ al_actualizar(actualizar)
 ```
 
 Los proyectos antiguos con scripts JavaScript o Español Magic conservan el texto en sus variantes guardadas; al abrir Coding por primera vez, se prepara el script Python. Los scripts antiguos no se ejecutan ni se traducen automáticamente.
+
+## v0.17.1: corrección de visibilidad HUD
+
+- Corregido `mostrar_hud(etiqueta, visible)` para ocultar con False/0 y mostrar con True/1.
 
 ## v0.17.0: Python como único lenguaje de gameplay
 
