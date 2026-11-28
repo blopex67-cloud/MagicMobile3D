@@ -166,11 +166,14 @@ function setJoystickFromPointer(event) {
 }
 function enableJoystick() {
   joystickEnabled = true;
-  joystickElement.classList.toggle('visible',isPlaying&&!hudObjects.some(item=>item.type==='joystick'));
   resetJoystick();
+  const showLegacyJoystick=isPlaying&&!hudObjects.some(item=>item.type==='joystick');
+  joystickElement.style.display=showLegacyJoystick?'flex':'none';
+  joystickElement.classList.toggle('visible',showLegacyJoystick);
 }
 function disableJoystick() {
   joystickEnabled = false;
+  joystickElement.style.display='none';
   joystickElement.classList.remove('visible');
   resetJoystick();
 }
