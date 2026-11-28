@@ -327,7 +327,7 @@ function addHudWidget(type = 'text', text, iconUrl = '') {
 function refreshHudVisibility() {
   const visible=(is2D||isPlaying);const canvas=$('hudCanvas');canvas.style.display=visible?'block':'none';canvas.style.pointerEvents=is2D?'auto':'none';
   const legacyJoystickVisible=isPlaying&&joystickEnabled&&!hudObjects.some(item=>item.type==='joystick');$('touchJoystick').style.display=legacyJoystickVisible?'flex':'none';$('touchJoystick').classList.toggle('visible',legacyJoystickVisible);
-  for(const item of hudObjects)if(item.element){item.element.style.display=visible?'':'none';item.element.style.zIndex=selectedHud===item&&is2D?'3':'1';}
+  for(const item of hudObjects)if(item.element){item.element.style.display=visible&&!item.hidden?'':'none';item.element.style.zIndex=selectedHud===item&&is2D?'3':'1';}
   const empty=$('hudEmptyState');if(empty)empty.style.display=is2D&&hudObjects.length===0?'grid':'none';
   if(typeof refreshHtmlUiVisibility==='function')refreshHtmlUiVisibility();
 }
@@ -427,7 +427,7 @@ function choose(object) {
     selectionBox.visible = false;
     $('mainCameraBtn').style.display = 'none';$('materialInspector').style.display='none';$('worldEnvironmentInspector').style.display='none';$('soundInspector').style.display='none';$('particleInspector').style.display='none';
     $('selectedName').textContent = 'Properties';
-    $('scriptTarget').textContent = 'JavaScript · selecciona un objeto';
+    $('scriptTarget').textContent = 'Python 3 · selecciona un objeto';
     $('codeEditor').value = '';
     $('codeEditor').disabled = true;
     return;
@@ -436,7 +436,7 @@ function choose(object) {
   $('mainCameraBtn').style.display = object.userData.kind === 'camera' ? 'block' : 'none';
   $('mainCameraBtn').textContent = object.userData.main ? '✓ Cámara de juego principal' : '◎ Usar como cámara de juego';
   updateInspector();
-  if(!(htmlMode&&$('codePanel').classList.contains('open'))){const objectLanguage=object.userData.scriptLanguage||'javascript';pythonMode=objectLanguage==='python';spanishMode=objectLanguage==='espanol';$('scriptLanguageSelect').value=objectLanguage;$('scriptTarget').textContent=`${objectLanguage==='python'?'Python 3':objectLanguage==='espanol'?'Español Magic':'JavaScript'} · ${object.name||'Object'}`;$('objectScriptBtn').textContent=`{ } ${objectLanguage==='python'?'Python':objectLanguage==='espanol'?'Español':'JavaScript'} de este objeto`;$('playerTemplateBtn').style.display=objectLanguage==='javascript'?'inline-block':'none';$('pythonTemplateBtn').style.display=objectLanguage==='python'?'inline-block':'none';$('spanishTemplateBtn').style.display=objectLanguage==='espanol'?'inline-block':'none';$('htmlTemplateBtn').style.display='none';$('codeEditor').value=object.userData.script||'';}
+  if(!(htmlMode&&$('codePanel').classList.contains('open'))){pythonMode=true;spanishMode=false;$('scriptTarget').textContent=`Python 3 · ${object.name||'Object'}`;$('objectScriptBtn').textContent='{} Python de este objeto';$('playerTemplateBtn').style.display='inline-block';$('htmlUiBtn').style.display='inline-block';$('htmlTemplateBtn').style.display='none';$('codeEditor').value=object.userData.scriptLanguage==='python'?(object.userData.scriptVariants?.python??object.userData.script??''):(object.userData.scriptVariants?.python??'');}
   updateCodeHighlight();
   selectionBox.visible = !isPlaying;
   if (!isPlaying) transformControls.attach(object);
@@ -574,7 +574,7 @@ function restoreScene() {
       if (saved.kind === 'model') { pendingSavedModels.push(saved); continue; }
       if(saved.kind==='worldEnvironment'){object=new THREE.Group();object.name=saved.name||'WorldEnvironment3D';object.userData.kind='worldEnvironment';object.userData.worldSettings={...WORLD_DEFAULTS,...(saved.worldSettings||worldSettings)};const icon=new THREE.Mesh(new THREE.IcosahedronGeometry(0.22,1),new THREE.MeshBasicMaterial({color:0x8bdcff,wireframe:true}));icon.name='World Environment gizmo';object.add(icon);object.userData.editorGlyph=icon;scene.add(object);objects.push(object);activeWorldEnvironment=object;}
       else if(saved.kind==='sound'){object=new THREE.Group();object.name=saved.name||'Audio Source';object.userData.kind='sound';object.userData.sound=saved.sound||{assetId:'',fileName:'',volume:1,loop:false};const icon=new THREE.Mesh(new THREE.SphereGeometry(0.18,12,8),new THREE.MeshBasicMaterial({color:0x80d9ff,wireframe:true}));icon.name='Audio source gizmo';object.add(icon);object.userData.editorGlyph=icon;scene.add(object);objects.push(object);}
-      else if(saved.kind==='particles'){const data=createParticleNodeData(saved.particles?.count||80,saved.particles?.speed??1,saved.particles?.size??0.08,saved.particles?.color||'#ffbb55');object=new THREE.Points(data.geometry,new THREE.PointsMaterial({color:data.config.color,size:data.config.size,transparent:true,opacity:0.9,depthWrite:false,sizeAttenuation:true}));object.name=saved.name||'GPUParticles3D';object.userData.kind='particles';object.userData.particles=data.config;object.frustumCulled=false;scene.add(object);objects.push(object);}
+      else if(saved.kind==='particles'){const data=createParticleNodeData(saved.particles?.count||80,saved.particles?.speed??1,saved.particles?.size??0.08,saved.particles?.color||'#ffbb55',saved.particles?.preset||'fuego');object=new THREE.Points(data.geometry,new THREE.PointsMaterial({color:data.config.color,size:data.config.size,transparent:true,opacity:0.9,depthWrite:false,sizeAttenuation:true}));object.name=saved.name||'GPUParticles3D';object.userData.kind='particles';object.userData.particles=data.config;object.frustumCulled=false;scene.add(object);objects.push(object);}
       else if (saved.kind === 'camera') { object = addGameCamera(); }
       else if (saved.kind === 'light') { object = addPointLight(); }
       else if (saved.kind === 'hud') { addHudWidget(saved.type, saved.text, saved.iconUrl); const h=hudObjects[hudObjects.length-1]; h.x=saved.x??h.x;h.y=saved.y??h.y;h.scale=saved.scale||1;h.name=saved.name||h.name;renderHudWidget(h); continue; }
@@ -594,7 +594,7 @@ function restoreScene() {
       if(saved.main) object.userData.main=true;
     }
     for(const [child,parentName] of parentLinks){const parent=objects.find(o=>o.name===parentName);if(parent)parent.add(child);}
-    for (const h of (data.hud || [])) { const item=addHudWidget(h.type,h.text,h.iconUrl); item.id=h.id||item.id;item.name=h.name||item.name;item.x=h.x??item.x;item.y=h.y??item.y;item.scale=h.scale||1;item.element.dataset.hudId=item.id;renderHudWidget(item); }
+    for (const h of (data.hud || [])) { const item=addHudWidget(h.type,h.text,h.iconUrl); item.id=h.id||item.id;item.name=h.name||item.name;item.x=h.x??item.x;item.y=h.y??item.y;item.scale=h.scale||1;item.hidden=!!h.hidden;item.element.dataset.hudId=item.id;renderHudWidget(item); }
     refreshHudVisibility();
     return true;
   } catch (error) { console.warn('Could not restore scene', error); return false; }
@@ -633,16 +633,14 @@ function addSoundNode(){
   const icon=new THREE.Mesh(new THREE.SphereGeometry(0.18,12,8),new THREE.MeshBasicMaterial({color:0x80d9ff,wireframe:true}));icon.name='Audio source gizmo';node.add(icon);node.userData.editorGlyph=icon;
   node.position.set(0,1,0);scene.add(node);objects.push(node);choose(node);activeSoundNode=node;$('soundFileInput').click();scheduleSceneSave();return node;
 }
-function addParticleNode(){
-  const count=80,positions=new Float32Array(count*3),velocities=[];
-  for(let i=0;i<count;i++){positions[i*3]=(Math.random()-.5)*1.6;positions[i*3+1]=Math.random()*1.8;positions[i*3+2]=(Math.random()-.5)*1.6;velocities.push((Math.random()-.5)*0.45,0.35+Math.random()*0.8,(Math.random()-.5)*0.45);}
-  const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.BufferAttribute(positions,3));
-  const material=new THREE.PointsMaterial({color:0xffbb55,size:0.08,transparent:true,opacity:0.9,depthWrite:false,sizeAttenuation:true});
-  const node=new THREE.Points(geometry,material);node.name=`GPUParticles3D ${++serial}`;node.userData.kind='particles';node.userData.particles={count,speed:1,size:0.08,color:'#ffbb55',velocities};node.position.set(0,0,0);node.frustumCulled=false;scene.add(node);objects.push(node);choose(node);scheduleSceneSave();toast('Sistema de partículas añadido');return node;
+function addParticleNode(options={}){
+  const requestedName=String(options.name||`GPUParticles3D ${++serial}`),name=objects.some(item=>item.name===requestedName)?`${requestedName} ${++serial}`:requestedName,count=THREE.MathUtils.clamp(Math.round(Number(options.count)||80),1,500),speed=THREE.MathUtils.clamp(Number(options.speed??1),0,20),size=THREE.MathUtils.clamp(Number(options.size??0.08),0.005,1),color=String(options.color||'#ffbb55'),preset=String(options.preset||'fuego').toLowerCase();
+  const data=createParticleNodeData(count,speed,size,color,preset),node=new THREE.Points(data.geometry,new THREE.PointsMaterial({color,size,transparent:true,opacity:0.9,depthWrite:false,sizeAttenuation:true}));
+  node.name=name;node.userData.kind='particles';node.userData.particles=data.config;node.position.set(Number(options.x)||0,Number(options.y)||0,Number(options.z)||0);node.frustumCulled=false;scene.add(node);objects.push(node);if(!isPlaying)choose(node);scheduleSceneSave();if(!isPlaying)toast('Sistema de partículas añadido');return node;
 }
 function updateParticleNode(node,delta){
-  const cfg=node.userData.particles;if(!cfg)return;const attr=node.geometry.attributes.position;const speed=Number(cfg.speed)||1;
-  for(let i=0;i<attr.count;i++){let y=attr.getY(i)+cfg.velocities[i*3+1]*speed*delta;if(y>2.4)y=-0.2;attr.setY(i,y);attr.setX(i,attr.getX(i)+cfg.velocities[i*3]*speed*delta);attr.setZ(i,attr.getZ(i)+cfg.velocities[i*3+2]*speed*delta);if(Math.abs(attr.getX(i))>1.3)attr.setX(i,-Math.sign(attr.getX(i))*1.3);if(Math.abs(attr.getZ(i))>1.3)attr.setZ(i,-Math.sign(attr.getZ(i))*1.3);}
+  const cfg=node.userData.particles;if(!cfg)return;const attr=node.geometry.attributes.position;const speed=Number(cfg.speed)||0,down=['lluvia','nieve','snow','rain'].includes(cfg.preset);
+  for(let i=0;i<attr.count;i++){let x=attr.getX(i)+cfg.velocities[i*3]*speed*delta,y=attr.getY(i)+cfg.velocities[i*3+1]*speed*delta,z=attr.getZ(i)+cfg.velocities[i*3+2]*speed*delta;if(down&&y< -2.4)y=2.4;else if(!down&&y>2.4)y=-0.2;attr.setY(i,y);attr.setX(i,Math.abs(x)>1.3?-Math.sign(x)*1.3:x);attr.setZ(i,Math.abs(z)>1.3?-Math.sign(z)*1.3:z);}
   attr.needsUpdate=true;
 }
 async function loadSoundForNode(node){
@@ -672,9 +670,10 @@ $('particleCount').oninput=()=>{if(!selected||selected.userData.kind!=='particle
 $('particleSpeed').oninput=()=>{if(!selected||selected.userData.kind!=='particles')return;selected.userData.particles.speed=Number($('particleSpeed').value);$('particleSpeedValue').textContent=Number($('particleSpeed').value).toFixed(1);scheduleSceneSave();};
 $('particleSize').oninput=()=>{if(!selected||selected.userData.kind!=='particles')return;selected.userData.particles.size=Number($('particleSize').value);selected.material.size=selected.userData.particles.size;scheduleSceneSave();};
 $('particleColor').oninput=()=>{if(!selected||selected.userData.kind!=='particles')return;selected.userData.particles.color=$('particleColor').value;selected.material.color.set($('particleColor').value);scheduleSceneSave();};
-function createParticleNodeData(count=80,speed=1,size=0.08,color='#ffbb55'){
-  const positions=new Float32Array(count*3),velocities=[];for(let i=0;i<count;i++){positions[i*3]=(Math.random()-.5)*1.6;positions[i*3+1]=Math.random()*1.8;positions[i*3+2]=(Math.random()-.5)*1.6;velocities.push((Math.random()-.5)*0.45,0.35+Math.random()*0.8,(Math.random()-.5)*0.45);}
-  const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.BufferAttribute(positions,3));return {geometry,config:{count,speed,size,color,velocities}};
+function createParticleNodeData(count=80,speed=1,size=0.08,color='#ffbb55',preset='fuego'){
+  preset=String(preset||'fuego').toLowerCase();const positions=new Float32Array(count*3),velocities=[],down=['lluvia','nieve','snow','rain'].includes(preset);
+  for(let i=0;i<count;i++){positions[i*3]=(Math.random()-.5)*2.6;positions[i*3+1]=down?Math.random()*4.8-2.4:Math.random()*1.8-0.2;positions[i*3+2]=(Math.random()-.5)*2.6;const drift=preset==='nieve'||preset==='snow'?0.18:0.45;velocities.push((Math.random()-.5)*drift,down?-(preset==='lluvia'||preset==='rain'?1.1+Math.random()*1.4:0.15+Math.random()*0.4):0.35+Math.random()*(preset==='chispas'?2.3:0.8),(Math.random()-.5)*drift);}
+  const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.BufferAttribute(positions,3));return {geometry,config:{count,speed,size,color,preset,velocities}};
 }
 function updateParticleInspector(node){if(!node)return;const p=node.userData.particles||{};$('particleCount').value=String(p.count||80);$('particleCountValue').textContent=String(p.count||80);$('particleSpeed').value=String(p.speed??1);$('particleSpeedValue').textContent=Number(p.speed??1).toFixed(1);$('particleSize').value=String(p.size??0.08);$('particleColor').value=p.color||'#ffbb55';}
 function addPointLight() {
@@ -767,7 +766,7 @@ renderer.domElement.addEventListener('pointerup', (event) => {
 
 function persistScene(showToast=true) {
   try {
-    const data = { version: 14, environment: currentEnvironmentKey, worldSettings, htmlUi:htmlUiSource, objects: objects.filter((object) => ['box','sphere','plane','cylinder','cone','torus','2d','model','camera','light','worldEnvironment','sound','particles'].includes(object.userData.kind)).map((object) => ({ name: object.name, kind: object.userData.kind, position: object.position.toArray(), rotation: object.rotation.toArray(), scale: object.scale.toArray(), color: object.material?.color?.getHex?.() ?? 0x8b91ff, script: object.userData.script || '', scriptLanguage:object.userData.scriptLanguage||'javascript',scriptVariants:object.userData.scriptVariants||{}, scriptExports:object.userData.scriptExports||{}, materialOverride:object.userData.materialOverride||null, assetId:object.userData.assetId||'', assetExt:object.userData.assetExt||'', sound:object.userData.sound||null, particles:object.userData.particles?{count:object.userData.particles.count,speed:object.userData.particles.speed,size:object.userData.particles.size,color:object.userData.particles.color}:null, worldSettings:object.userData.kind==='worldEnvironment'?object.userData.worldSettings:null, parent: objects.includes(object.parent) ? object.parent.name : null, main: !!object.userData.main, intensity: object.intensity, distance: object.distance })) , hud: hudObjects.map(({id,name,type,text,iconUrl,x,y,scale})=>({id,name,type,text,iconUrl,x,y,scale})) };
+    const data = { version: 15, environment: currentEnvironmentKey, worldSettings, htmlUi:htmlUiSource, objects: objects.filter((object) => ['box','sphere','plane','cylinder','cone','torus','2d','model','camera','light','worldEnvironment','sound','particles'].includes(object.userData.kind)).map((object) => ({ name: object.name, kind: object.userData.kind, position: object.position.toArray(), rotation: object.rotation.toArray(), scale: object.scale.toArray(), color: object.material?.color?.getHex?.() ?? 0x8b91ff, script: object.userData.script || '', scriptLanguage:object.userData.scriptLanguage||'javascript',scriptVariants:object.userData.scriptVariants||{}, scriptExports:object.userData.scriptExports||{}, materialOverride:object.userData.materialOverride||null, assetId:object.userData.assetId||'', assetExt:object.userData.assetExt||'', sound:object.userData.sound||null, particles:object.userData.particles?{count:object.userData.particles.count,speed:object.userData.particles.speed,size:object.userData.particles.size,color:object.userData.particles.color,preset:object.userData.particles.preset}:null, worldSettings:object.userData.kind==='worldEnvironment'?object.userData.worldSettings:null, parent: objects.includes(object.parent) ? object.parent.name : null, main: !!object.userData.main, intensity: object.intensity, distance: object.distance })) , hud: hudObjects.map(({id,name,type,text,iconUrl,x,y,scale,hidden})=>({id,name,type,text,iconUrl,x,y,scale,hidden:!!hidden})) };
     localStorage.setItem('magicmobile3d-scene-v8', JSON.stringify(data));
     if(showToast) toast('Escena, modelos y scripts guardados en este teléfono');
     return true;
@@ -811,10 +810,9 @@ al actualizar
   mover z con joystick.y
 fin`;
 
-function openSpanishScript(){openScriptLanguage('espanol');}
 function renderSpanishPreview(){if(!spanishMode)return;const result=transpileSpanishGameScript($('codeEditor').value);setCodeOutput(result.errors.length?result.errors.join(' | '):`Traducido a JavaScript:\n${result.code}`,result.errors.length?'error':'info');}
-$('spanishTemplateBtn').onclick=()=>{if(!selected)return;$('codeEditor').value=spanishStarter;selected.userData.scriptLanguage='espanol';selected.userData.script=spanishStarter;selected.userData.scriptVariants||={};selected.userData.scriptVariants.espanol=spanishStarter;renderSpanishPreview();scheduleSceneSave();toast('Controlador en Español listo');};
-const htmlUiStarter=`<!-- Botones disparan eventos magicmobile:ui-action; programa la lógica del juego en JavaScript. -->
+
+const htmlUiStarter=`<!-- Interfaz visual HTML. La lógica del juego se programa solo en Python. Botones usan data-action. -->
 <div style="position:absolute;top:6%;left:50%;transform:translateX(-50%);padding:16px 22px;background:#10131ddd;border:1px solid #9bb8ff;border-radius:12px;color:white;text-align:center;font-family:Arial;min-width:190px">
   <h2 style="margin:0 0 10px">Mi juego</h2>
   <p style="margin:0 0 12px;color:#cad4e8">Interfaz creada con HTML</p>
@@ -836,7 +834,7 @@ function renderHtmlUi(){
 }
 function refreshHtmlUiVisibility(){const layer=$('htmlGameLayer');const preview=htmlMode&&is2D&&$('codePanel').classList.contains('open');layer.style.display=(isPlaying||preview)?'block':'none';layer.style.pointerEvents='none';layer.classList.toggle('html-ui-preview',preview);}
 function applyHtmlUi(showToast=true){htmlUiSource=$('codeEditor').value;renderHtmlUi();refreshHtmlUiVisibility();if(typeof persistScene==='function')scheduleSceneSave();if(showToast)toast('Interfaz HTML aplicada; botones envían acciones al juego');}
-function openHtmlUi(){if(isPlaying)stopPlay();htmlMode=true;spanishMode=false;pythonMode=false;$('tabCoding').classList.add('active');$('scriptLanguageSelect').value='html';$('codePanel').classList.add('open');$('scriptTarget').textContent='HTML UI · interfaz visual, no gameplay';$('codeEditor').value=htmlUiSource;$('codeEditor').classList.add('html-code');$('codeEditor').disabled=false;$('playerTemplateBtn').style.display='none';$('pythonTemplateBtn').style.display='none';$('htmlTemplateBtn').style.display='inline-block';$('spanishTemplateBtn').style.display='none';$('runCodeBtn').textContent='✓ Aplicar HTML';setCodeOutput('HTML solo define los menús y HUD. Gameplay va en JavaScript o Python.','info');updateCodeHighlight();renderHtmlUi();refreshHtmlUiVisibility();}
+function openHtmlUi(){if(isPlaying)stopPlay();htmlMode=true;spanishMode=false;pythonMode=false;$('codePanel').classList.add('open');$('scriptTarget').textContent='HTML UI · interfaz visual, no gameplay';$('codeEditor').value=htmlUiSource;$('codeEditor').classList.add('html-code');$('codeEditor').disabled=false;$('playerTemplateBtn').style.display='none';$('htmlUiBtn').style.display='none';$('htmlTemplateBtn').style.display='inline-block';$('runCodeBtn').textContent='✓ Aplicar HTML';setCodeOutput('Este panel es solo para diseñar interfaz. El único lenguaje de gameplay es Python.','info');updateCodeHighlight();renderHtmlUi();refreshHtmlUiVisibility();}
 $('htmlTemplateBtn').onclick=()=>{$('codeEditor').value=htmlUiStarter;applyHtmlUi(false);updateCodeHighlight();toast('Plantilla HTML lista para editar');};
 $('htmlGameLayer').addEventListener('click',event=>{const button=event.target.closest('[data-action]');if(!button||!isPlaying)return;const action=button.dataset.action;window.dispatchEvent(new CustomEvent('magicmobile:ui-action',{detail:{action,text:button.textContent.trim()}}));for(const fn of(uiActionCallbacks.get(action)||[])){try{fn({action,text:button.textContent.trim()});}catch(error){console.error('UI action callback error',error);}}});
 function escapeHtml(text){return String(text).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
@@ -858,7 +856,7 @@ $('codeEditor').addEventListener('scroll',()=>{const pre=$('codeHighlight');pre.
 $('expandCodeBtn').onclick=()=>{const expanded=$('codePanel').classList.toggle('expanded');$('expandCodeBtn').textContent=expanded?'⤡':'⛶';$('expandCodeBtn').title=expanded?'Reducir editor':'Ampliar editor';$('expandCodeBtn').setAttribute('aria-label',$('expandCodeBtn').title);};
 updateCodeHighlight();
 function parseExportDefaults(source) {
-  const re=/^\s*\/\/\s*@export\s+(?:var\s+)?([A-Za-z_$][\w$]*)\s*:\s*(number|float|int|integer|string|boolean|bool)\s*=\s*(.+?)\s*$/gm;
+  const re=/^\s*(?:\/\/|#)\s*@export\s+(?:var\s+)?([A-Za-z_$][\w$]*)\s*:\s*(number|float|int|integer|string|boolean|bool)\s*=\s*(.+?)\s*$/gm;
   const result=[];let m;while((m=re.exec(source))){let value=m[3].trim();if(['number','float','int','integer'].includes(m[2]))value=Number(value);else if(['boolean','bool'].includes(m[2]))value=value==='true';else {try{value=JSON.parse(value);}catch{value=value.replace(/^['"]|['"]$/g,'');}}result.push({name:m[1],type:m[2],defaultValue:value});}return result;
 }
 function renderExportFields(object) {
@@ -896,12 +894,8 @@ $('codeEditor').oninput = () => {
   if($('codeOutput').dataset.state==='error')setCodeOutput('Editando script…','info');
   if(htmlMode){htmlUiSource=$('codeEditor').value;renderHtmlUi();refreshHtmlUiVisibility();scheduleSceneSave();return;}
   if(!selected)return;
-  const language=pythonMode?'python':spanishMode?'espanol':'javascript';selected.userData.scriptLanguage=language;selected.userData.script=$('codeEditor').value;selected.userData.scriptVariants||={};selected.userData.scriptVariants[language]=selected.userData.script;
-  if(spanishMode){renderSpanishPreview();scheduleSceneSave();return;}
-  if(pythonMode){scheduleSceneSave();return;}
-  renderExportFields(selected);
-  updateCodeHighlight();
-  refreshList();
+  pythonMode=true;spanishMode=false;selected.userData.scriptLanguage='python';selected.userData.script=$('codeEditor').value;selected.userData.scriptVariants||={};selected.userData.scriptVariants.python=selected.userData.script;
+  renderExportFields(selected);scheduleSceneSave();
 };
 function makeScriptApi(target) {
   return {
@@ -923,7 +917,7 @@ function makeScriptApi(target) {
     onUiAction: (action,callback) => {if(typeof callback==='function'){const key=String(action);const list=uiActionCallbacks.get(key)||[];list.push(callback);uiActionCallbacks.set(key,list);}},
     playSound: async (nodeOrName=target) => {const node=nodeOrName?.userData?.kind==='sound'?nodeOrName:objects.find(o=>o.userData.kind==='sound'&&(o.name===String(nodeOrName)||o.userData.sound?.fileName===String(nodeOrName)));if(!node)return false;const ok=await loadSoundForNode(node);if(!ok)return false;const player=soundPlayers.get(node);player.audio.loop=!!node.userData.sound.loop;player.audio.volume=Number(node.userData.sound.volume??1);await soundAudioContext?.resume?.();await player.audio.play();return true;},
     setWorldEnvironment: (settings={}) => {worldSettings={...worldSettings,...settings};applyWorldSettings(worldSettings);return {...worldSettings};},
-    addParticles: () => addParticleNode(),
+    addParticles: (options={}) => addParticleNode(options),
     move: (x = 0, y = 0, z = 0) => { target.position.set(Number(x), Number(y), Number(z)); if (selected === target) updateInspector(); },
     moveSelected: (x = 0, y = 0, z = 0) => { if (selected) { selected.position.set(Number(x), Number(y), Number(z)); updateInspector(); } },
     rotate: (x = 0, y = 0, z = 0) => target.rotation.set(THREE.MathUtils.degToRad(Number(x)), THREE.MathUtils.degToRad(Number(y)), THREE.MathUtils.degToRad(Number(z))),
@@ -934,36 +928,55 @@ function makeScriptApi(target) {
     log: (...args) => { setCodeOutput(args.map(String).join(' '),'info'); },
   };
 }
-function pythonNumber(value, fallback=0){try{const converted=Sk.ffi.remapToJs(value);const number=Number(converted);return Number.isFinite(number)?number:fallback;}catch{return fallback;}}
+function pythonNumber(value, fallback=0){try{const converted=Sk.ffi.remapToJs(value);if(converted===null||converted===undefined)return fallback;const number=Number(converted);return Number.isFinite(number)?number:fallback;}catch{return fallback;}}
 function pythonString(value, fallback=''){try{const converted=Sk.ffi.remapToJs(value);return converted==null?fallback:String(converted);}catch{return fallback;}}
 function pythonCall(callback,args=[]){try{return Sk.misceval.callsimArray(callback,args);}catch(error){console.error('Python callback failed',error);setCodeOutput(`ERROR Python callback\n${error.toString()}`,'error');}}
 async function runPythonObjectScript(object,showOutput=true){
-  const source=object?.userData?.script||'';if(!source.trim())return;
+  const source=object?.userData?.script||'';if(!source.trim())return;if(showOutput)setCodeOutput(`Ejecutando Python: ${object.name}…`,'info');
   if(!window.Sk||!Sk.builtinFiles?.files)throw new Error('No se cargó el intérprete Python local');
   const api=makeScriptApi(object),bridgeId=`m3d_${++pythonScriptSerial}`,moduleName=`magic_script_${pythonScriptSerial}`;
-  const none=()=>Sk.builtin.none.none$;const toPy=(value)=>Sk.ffi.remapToPy(value);
+  const none=()=>Sk.builtin.none.none$;const toPy=value=>Sk.ffi.remapToPy(value);
   const expose=(name,fn)=>{const fullName=`__${bridgeId}_${name}`;pythonBridgeNames.add(fullName);Sk.builtins[fullName]=new Sk.builtin.func((...args)=>{try{return fn(...args);}catch(error){console.error('Python bridge error',error);throw error;}});return fullName;};
-  const pyNames={
+  const findHud=label=>hudObjects.find(item=>item.text===String(label)||item.name===String(label));const findObject=name=>objects.find(item=>item.name===String(name));
+  const names={
     move:expose('move',(x,y,z)=>{object.position.x+=pythonNumber(x);object.position.y+=pythonNumber(y);object.position.z+=pythonNumber(z);if(selected===object)updateInspector();return none();}),
     moveTo:expose('move_to',(x,y,z)=>{object.position.set(pythonNumber(x),pythonNumber(y),pythonNumber(z));if(selected===object)updateInspector();return none();}),
+    moveNamed:expose('mover_objeto',(name,x,y,z)=>{const target=findObject(pythonString(name));if(target){target.position.set(pythonNumber(x),pythonNumber(y),pythonNumber(z));if(selected===target)updateInspector();scheduleSceneSave();}return none();}),
+    rotateNamed:expose('rotar_objeto',(name,x,y,z)=>{const target=findObject(pythonString(name));if(target){target.rotation.set(THREE.MathUtils.degToRad(pythonNumber(x)),THREE.MathUtils.degToRad(pythonNumber(y)),THREE.MathUtils.degToRad(pythonNumber(z)));scheduleSceneSave();}return none();}),
+    scaleNamed:expose('escalar_objeto',(name,x,y,z)=>{const target=findObject(pythonString(name));if(target){const sx=pythonNumber(x,1);target.scale.set(sx,pythonNumber(y,sx),pythonNumber(z,sx));scheduleSceneSave();}return none();}),
+    colorNamed:expose('color_objeto',(name,color)=>{const target=findObject(pythonString(name));if(target){const value=pythonString(color,'#ffffff');target.traverse(node=>{if(node.isMesh){const mats=Array.isArray(node.material)?node.material:[node.material];for(const mat of mats)if(mat?.color)mat.color.set(value);}});scheduleSceneSave();}return none();}),
     rotate:expose('rotate',(x,y,z)=>{object.rotation.set(THREE.MathUtils.degToRad(pythonNumber(x)),THREE.MathUtils.degToRad(pythonNumber(y)),THREE.MathUtils.degToRad(pythonNumber(z)));return none();}),
+    exportValue:expose('valor_exportado',(name,defaultValue)=>{const key=pythonString(name);object.userData.scriptExports||={};if(!(key in object.userData.scriptExports))object.userData.scriptExports[key]=defaultValue===undefined?null:Sk.ffi.remapToJs(defaultValue);return toPy(object.userData.scriptExports[key]);}),
+    scale:expose('scale',(x,y,z)=>{const sx=pythonNumber(x,1),sy=pythonNumber(y,sx),sz=pythonNumber(z,sx);object.scale.set(sx,sy,sz);return none();}),
     joyX:expose('joystick_x',()=>toPy(joystickState.x)),joyY:expose('joystick_y',()=>toPy(joystickState.y)),
     enableJoystick:expose('activar_joystick',()=>{api.enableJoystick();return none();}),
     update:expose('al_actualizar',callback=>{if(callback)pythonRuntimeCallbacks.push({target:object,callback});return none();}),
     hudClick:expose('al_tocar_hud',(label,callback)=>{if(callback)api.onHudClick(pythonString(label),()=>pythonCall(callback));return none();}),
     uiClick:expose('al_tocar_ui',(action,callback)=>{if(callback)api.onUiAction(pythonString(action),()=>pythonCall(callback));return none();}),
-    cube:expose('crear_cubo',name=>{api.addCube(pythonString(name,'Cubo'));return none();}),sphere:expose('crear_esfera',name=>{api.addSphere(pythonString(name,'Esfera'));return none();}),
-    cylinder:expose('crear_cilindro',name=>{api.addCylinder(pythonString(name,'Cilindro'));return none();}),cone:expose('crear_cono',name=>{api.addCone(pythonString(name,'Cono'));return none();}),
-    torus:expose('crear_toroide',name=>{api.addTorus(pythonString(name,'Toroide'));return none();}),
-    hudText:expose('texto_hud',(text,x,y)=>{api.addHudText(pythonString(text,'HUD'),pythonNumber(x,5),pythonNumber(y,5));return none();}),
-    hudButton:expose('boton_hud',(text,x,y)=>{api.addHudButton(pythonString(text,'BOTON'),pythonNumber(x,75),pythonNumber(y,80));return none();}),
+    cube:expose('crear_cubo',(name,x,y,z)=>{const mesh=api.addCube(pythonString(name,'Cubo'));mesh.position.set(pythonNumber(x),pythonNumber(y,0.5),pythonNumber(z));scheduleSceneSave();return toPy(mesh.name);}),
+    sphere:expose('crear_esfera',(name,x,y,z)=>{const mesh=api.addSphere(pythonString(name,'Esfera'));mesh.position.set(pythonNumber(x),pythonNumber(y,0.5),pythonNumber(z));scheduleSceneSave();return toPy(mesh.name);}),
+    cylinder:expose('crear_cilindro',(name,x,y,z)=>{const mesh=api.addCylinder(pythonString(name,'Cilindro'));mesh.position.set(pythonNumber(x),pythonNumber(y,0.5),pythonNumber(z));scheduleSceneSave();return toPy(mesh.name);}),
+    cone:expose('crear_cono',(name,x,y,z)=>{const mesh=api.addCone(pythonString(name,'Cono'));mesh.position.set(pythonNumber(x),pythonNumber(y,0.5),pythonNumber(z));scheduleSceneSave();return toPy(mesh.name);}),
+    torus:expose('crear_toroide',(name,x,y,z)=>{const mesh=api.addTorus(pythonString(name,'Toroide'));mesh.position.set(pythonNumber(x),pythonNumber(y,0.5),pythonNumber(z));scheduleSceneSave();return toPy(mesh.name);}),
+    hudText:expose('texto_hud',(text,x,y)=>{const item=api.addHudText(pythonString(text,'HUD'),pythonNumber(x,5),pythonNumber(y,5));return toPy(item.name);}),
+    hudButton:expose('boton_hud',(text,x,y)=>{const item=api.addHudButton(pythonString(text,'BOTON'),pythonNumber(x,75),pythonNumber(y,80));return toPy(item.name);}),
+    hudJoystick:expose('joystick_hud',()=>{if(!hudObjects.some(item=>item.type==='joystick'))addHudWidget('joystick');scheduleSceneSave();refreshHudVisibility();return none();}),
+    setHudText:expose('cambiar_texto_hud',(oldText,newText)=>{const item=findHud(pythonString(oldText));if(item){item.text=pythonString(newText);renderHudWidget(item);scheduleSceneSave();}return none();}),
+    moveHud:expose('mover_hud',(label,x,y)=>{const item=findHud(pythonString(label));if(item){clampHudPosition(item,pythonNumber(x),pythonNumber(y));scheduleSceneSave();}return none();}),
+    showHud:expose('mostrar_hud',(label,visible)=>{const item=findHud(pythonString(label));if(item){item.hidden=pythonString(visible,'True').toLowerCase()!=='false'&&pythonString(visible,'True')!=='0';refreshHudVisibility();scheduleSceneSave();}return none();}),
+    particles:expose('crear_particulas',(name,count,speed,size,color,preset,x,y,z)=>{const node=addParticleNode({name:pythonString(name,'Particulas'),count:pythonNumber(count,100),speed:pythonNumber(speed,1),size:pythonNumber(size,0.08),color:pythonString(color,'#ffbb55'),preset:pythonString(preset,'fuego'),x:pythonNumber(x),y:pythonNumber(y),z:pythonNumber(z)});return toPy(node.name);}),
+    configureParticles:expose('configurar_particulas',(name,count,speed,size,color,preset)=>{const node=objects.find(item=>item.userData.kind==='particles'&&item.name===pythonString(name));if(node){const old=node.userData.particles||{};const n=THREE.MathUtils.clamp(Math.round(pythonNumber(count,old.count||80)),1,500),sp=pythonNumber(speed,old.speed??1),sz=pythonNumber(size,old.size??0.08),col=pythonString(color,old.color||'#ffbb55'),type=pythonString(preset,old.preset||'fuego');const data=createParticleNodeData(n,sp,sz,col,type);node.geometry.dispose();node.geometry=data.geometry;node.userData.particles=data.config;node.material.size=sz;node.material.color.set(col);scheduleSceneSave();}return none();}),
     animate:expose('reproducir_animacion',name=>{api.playAnimation(object,pythonString(name));return none();}),
-    particles:expose('crear_particulas',()=>{api.addParticles();return none();}),
+    sound:expose('reproducir_sonido',name=>{api.playSound(pythonString(name)).catch(error=>{setCodeOutput(`ERROR audio\n${error.message||error}`,'error');});return none();}),
+    color:expose('cambiar_color',color=>{const value=pythonString(color,'#ffffff');object.traverse(node=>{if(node.isMesh){const mats=Array.isArray(node.material)?node.material:[node.material];for(const mat of mats)if(mat?.color)mat.color.set(value);}});scheduleSceneSave();return none();}),
+    light:expose('crear_luz',(name,color,intensity,distance,x,y,z)=>{const light=new THREE.PointLight(pythonString(color,'#ffd995'),pythonNumber(intensity,20),pythonNumber(distance,13));light.name=pythonString(name,`Luz ${++serial}`);light.userData.kind='light';light.position.set(pythonNumber(x),pythonNumber(y,2.5),pythonNumber(z));const marker=new THREE.Mesh(new THREE.SphereGeometry(0.12,10,8),new THREE.MeshBasicMaterial({color:pythonString(color,'#ffd995')}));marker.name='Light marker';marker.visible=!isPlaying;light.add(marker);light.userData.editorGlyph=marker;scene.add(light);objects.push(light);scheduleSceneSave();return toPy(light.name);}),
+    world:expose('configurar_mundo',(ambient,sunIntensity,ambientColor,fogEnabled,fogColor,fogNear,fogFar)=>{worldSettings={...worldSettings,ambient:pythonNumber(ambient,worldSettings.ambient),sunIntensity:pythonNumber(sunIntensity,worldSettings.sunIntensity),ambientColor:pythonString(ambientColor,worldSettings.ambientColor),fogEnabled:pythonString(fogEnabled,'False').toLowerCase()==='true'||pythonString(fogEnabled)==='1',fogColor:pythonString(fogColor,worldSettings.fogColor),fogNear:pythonNumber(fogNear,worldSettings.fogNear),fogFar:pythonNumber(fogFar,worldSettings.fogFar)};applyWorldSettings(worldSettings);return none();}),
     log:expose('mensaje',text=>{api.log(pythonString(text));return none();}),
     px:expose('posicion_x',()=>toPy(object.position.x)),py:expose('posicion_y',()=>toPy(object.position.y)),pz:expose('posicion_z',()=>toPy(object.position.z)),
+    vibrate:expose('vibrar',milliseconds=>{try{navigator.vibrate?.(THREE.MathUtils.clamp(pythonNumber(milliseconds,40),0,1000));}catch{}return none();}),
   };
-  const prelude=`def mover(dx=0, dy=0, dz=0):\n    return ${pyNames.move}(dx, dy, dz)\ndef mover_a(x=0, y=0, z=0):\n    return ${pyNames.moveTo}(x, y, z)\ndef rotar(x=0, y=0, z=0):\n    return ${pyNames.rotate}(x, y, z)\ndef joystick_x():\n    return ${pyNames.joyX}()\ndef joystick_y():\n    return ${pyNames.joyY}()\ndef activar_joystick():\n    return ${pyNames.enableJoystick}()\ndef al_actualizar(funcion):\n    return ${pyNames.update}(funcion)\ndef al_tocar_hud(texto, funcion):\n    return ${pyNames.hudClick}(texto, funcion)\ndef al_tocar_ui(accion, funcion):\n    return ${pyNames.uiClick}(accion, funcion)\ndef crear_cubo(nombre='Cubo'):\n    return ${pyNames.cube}(nombre)\ndef crear_esfera(nombre='Esfera'):\n    return ${pyNames.sphere}(nombre)\ndef crear_cilindro(nombre='Cilindro'):\n    return ${pyNames.cylinder}(nombre)\ndef crear_cono(nombre='Cono'):\n    return ${pyNames.cone}(nombre)\ndef crear_toroide(nombre='Toroide'):\n    return ${pyNames.torus}(nombre)\ndef texto_hud(texto, x=5, y=5):\n    return ${pyNames.hudText}(texto, x, y)\ndef boton_hud(texto, x=75, y=80):\n    return ${pyNames.hudButton}(texto, x, y)\ndef reproducir_animacion(nombre):\n    return ${pyNames.animate}(nombre)\ndef crear_particulas():\n    return ${pyNames.particles}()\ndef mensaje(texto):\n    return ${pyNames.log}(texto)\ndef posicion_x():\n    return ${pyNames.px}()\ndef posicion_y():\n    return ${pyNames.py}()\ndef posicion_z():\n    return ${pyNames.pz}()\n`;
-  Sk.configure({output:text=>{const out=$('codeOutput');out.textContent=(out.textContent+'\n'+text).slice(-4000);},read:path=>{const file=Sk.builtinFiles?.files?.[path];if(file===undefined)throw new Error(`Módulo Python no disponible: ${path}`);return file;},__future__:Sk.python3,execLimit:5000});
+  const prelude=`def mover(dx=0, dy=0, dz=0):\n    return ${names.move}(dx, dy, dz)\ndef mover_a(x=0, y=0, z=0):\n    return ${names.moveTo}(x, y, z)\ndef mover_objeto(nombre, x=0, y=0, z=0):\n    return ${names.moveNamed}(nombre, x, y, z)\ndef rotar_objeto(nombre, x=0, y=0, z=0):\n    return ${names.rotateNamed}(nombre, x, y, z)\ndef escalar_objeto(nombre, x=1, y=None, z=None):\n    return ${names.scaleNamed}(nombre, x, y, z)\ndef color_objeto(nombre, color):\n    return ${names.colorNamed}(nombre, color)\ndef rotar(x=0, y=0, z=0):\n    return ${names.rotate}(x, y, z)\ndef valor_exportado(nombre, valor_por_defecto=None):\n    return ${names.exportValue}(nombre, valor_por_defecto)\ndef escalar(x=1, y=None, z=None):\n    return ${names.scale}(x, y, z)\ndef joystick_x():\n    return ${names.joyX}()\ndef joystick_y():\n    return ${names.joyY}()\ndef activar_joystick():\n    return ${names.enableJoystick}()\ndef al_actualizar(funcion):\n    return ${names.update}(funcion)\ndef al_tocar_hud(etiqueta, funcion):\n    return ${names.hudClick}(etiqueta, funcion)\ndef al_tocar_ui(accion, funcion):\n    return ${names.uiClick}(accion, funcion)\ndef crear_cubo(nombre='Cubo', x=0, y=0.5, z=0):\n    return ${names.cube}(nombre, x, y, z)\ndef crear_esfera(nombre='Esfera', x=0, y=0.5, z=0):\n    return ${names.sphere}(nombre, x, y, z)\ndef crear_cilindro(nombre='Cilindro', x=0, y=0.5, z=0):\n    return ${names.cylinder}(nombre, x, y, z)\ndef crear_cono(nombre='Cono', x=0, y=0.5, z=0):\n    return ${names.cone}(nombre, x, y, z)\ndef crear_toroide(nombre='Toroide', x=0, y=0.5, z=0):\n    return ${names.torus}(nombre, x, y, z)\ndef texto_hud(texto, x=5, y=5):\n    return ${names.hudText}(texto, x, y)\ndef boton_hud(texto, x=75, y=80):\n    return ${names.hudButton}(texto, x, y)\ndef joystick_hud():\n    return ${names.hudJoystick}()\ndef cambiar_texto_hud(etiqueta_actual, nuevo_texto):\n    return ${names.setHudText}(etiqueta_actual, nuevo_texto)\ndef mover_hud(etiqueta, x, y):\n    return ${names.moveHud}(etiqueta, x, y)\ndef mostrar_hud(etiqueta, visible=True):\n    return ${names.showHud}(etiqueta, visible)\ndef crear_particulas(nombre='Particulas', cantidad=100, velocidad=1.0, tamano=0.08, color='#ffbb55', tipo='fuego', x=0, y=0, z=0):\n    return ${names.particles}(nombre, cantidad, velocidad, tamano, color, tipo, x, y, z)\ndef configurar_particulas(nombre, cantidad=None, velocidad=None, tamano=None, color=None, tipo=None):\n    return ${names.configureParticles}(nombre, cantidad, velocidad, tamano, color, tipo)\ndef reproducir_animacion(nombre):\n    return ${names.animate}(nombre)\ndef reproducir_sonido(nombre):\n    return ${names.sound}(nombre)\ndef cambiar_color(color):\n    return ${names.color}(color)\ndef crear_luz(nombre='Luz', color='#ffd995', intensidad=20, alcance=13, x=0, y=2.5, z=0):\n    return ${names.light}(nombre, color, intensidad, alcance, x, y, z)\ndef configurar_mundo(ambiente=2.1, sol=3.1, color_ambiente='#e5efff', niebla=False, color_niebla='#202329', niebla_inicio=25, niebla_fin=75):\n    return ${names.world}(ambiente, sol, color_ambiente, niebla, color_niebla, niebla_inicio, niebla_fin)\ndef vibrar(milisegundos=40):\n    return ${names.vibrate}(milisegundos)\ndef mensaje(texto):\n    return ${names.log}(texto)\ndef posicion_x():\n    return ${names.px}()\ndef posicion_y():\n    return ${names.py}()\ndef posicion_z():\n    return ${names.pz}()\n`;
+  Sk.configure({output:text=>{const out=$('codeOutput');out.textContent=(out.textContent+'\n'+text).slice(-4000);},read:path=>{const file=Sk.builtinFiles?.files?.[path];if(file===undefined)throw new Error(`Módulo Python no disponible: ${path}`);return file;},__future__:Sk.python3,execLimit:20000});
   try{await Sk.misceval.asyncToPromise(()=>Sk.importMainWithBody(moduleName,false,`${prelude}\n${source}`,true));pythonModules.push(moduleName);if(showOutput){setCodeOutput(`✓ Python 3 ejecutado: ${object.name}`,'success');toast('Script Python ejecutado');}}
   catch(error){if(showOutput)setCodeOutput(`ERROR Python · ${object.name}\n${error.toString()}`,'error');throw error;}
 }
@@ -971,92 +984,56 @@ async function runObjectScript(object, showOutput = true) {
   const source = object?.userData?.script || '';
   if (!source.trim()) return;
   if(object.userData.scriptLanguage==='python')return runPythonObjectScript(object,showOutput);
-  const api = makeScriptApi(object);
-  try {
-    let executableSource=source;if(object.userData.scriptLanguage==='espanol'){const result=transpileSpanishGameScript(source);if(result.errors.length)throw new Error(result.errors.join(' | '));executableSource=result.code;}
-    const execute = new Function('api', 'THREE', `return (async()=>{\n${executableSource}\n})()`);
-    await execute(api, THREE);
-    if (showOutput) { setCodeOutput(`✓ Script de ${object.name} ejecutado.`,'success'); toast('Script ejecutado'); }
-  } catch (error) {
-    if (showOutput) setCodeOutput(`ERROR ${error.name}\n${error.message}${error.stack?`\n${String(error.stack).split('\n').slice(1,4).join('\n')}`:''}`,'error');
-    throw error;
-  }
+  setCodeOutput('Este objeto conserva un script antiguo en otro lenguaje y no se ejecutará. Abre Coding para convertirlo en script Python.','error');
+  return;
 }
 $('mainCameraBtn').onclick = () => { if(!selected || selected.userData.kind!=='camera') return; for(const o of objects) if(o.userData.kind==='camera') o.userData.main = o===selected; $('mainCameraBtn').textContent='✓ Cámara de juego principal'; refreshList(); toast(`${selected.name} será la cámara de Play`); };
 $('objectScriptBtn').onclick = () => {
   if (!selected) { toast('Selecciona un objeto primero'); return; }
-  const language=selected.userData.scriptLanguage||'javascript';if(language==='python')openPythonScript();else if(language==='espanol')openSpanishScript();else openCode();
+  openPythonScript();
 };
-const playerJoystickTemplate = `// Player táctil — JavaScript con propiedades editables en Inspector
-// @export var speed: float = 3.5
-// @export var movementThreshold: float = 0.1
-// @export var idleAnimation: string = "Idle"
-// @export var walkAnimation: string = "Walk"
-api.enableJoystick();
-const velocidad = api.exportValue('speed', 3.5);
-const umbralMovimiento = api.exportValue('movementThreshold', 0.1);
-const ANIM_IDLE = api.exportValue('idleAnimation', 'Idle');
-const ANIM_WALK = api.exportValue('walkAnimation', 'Walk');
-let animacionActual = null;
-function reproducirAnimacion(object, nombre) {
-  if (animacionActual === nombre) return;
-  animacionActual = nombre;
-  api.playAnimation(object, nombre);
-}
-api.onUpdate(({ object, delta }) => {
-  const stick = api.joystick;
-  object.position.x += stick.x * velocidad * delta;
-  object.position.z += stick.y * velocidad * delta;
-  const enMovimiento = Math.hypot(stick.x, stick.y) > umbralMovimiento;
-  const clip = enMovimiento ? ANIM_WALK : ANIM_IDLE;
-  if (api.animationNames(object).includes(clip)) reproducirAnimacion(object, clip);
-});
-api.log('Player listo: joystick y animaciones Idle/Walk');`;
 $('playerTemplateBtn').onclick = () => {
   if (!selected) { toast('Selecciona primero el objeto que será el jugador'); return; }
-  selected.userData.scriptLanguage='javascript';selected.userData.script = playerJoystickTemplate;selected.userData.scriptVariants||={};selected.userData.scriptVariants.javascript=playerJoystickTemplate;
-  $('codeEditor').value = playerJoystickTemplate;
-  updateCodeHighlight();renderExportFields(selected);
-  $('scriptTarget').textContent = `JavaScript · ${selected.name}`;
-  refreshList();
-  setCodeOutput('Plantilla asignada a este objeto. Pulsa Play para probarla.','info');
-  toast('Player con joystick asignado');
+  selected.userData.scriptLanguage='python';selected.userData.script=pythonStarter;selected.userData.scriptVariants||={};selected.userData.scriptVariants.python=pythonStarter;
+  pythonMode=true;spanishMode=false;$('codeEditor').value=pythonStarter;$('codePanel').classList.add('open');
+  updateCodeHighlight();renderExportFields(selected);$('scriptTarget').textContent=`Python 3 · ${selected.name}`;
+  refreshList();setCodeOutput('Controlador Python listo: joystick, movimiento y animaciones. Pulsa Play para probar.','info');toast('Controlador Python listo');scheduleSceneSave();
 };
-const pythonStarter=`# Python 3 · controlador táctil para MagicMobile3D
+const pythonStarter=`# Python 3 · controlador táctil del jugador
+# @export velocidad: float = 4.5
 activar_joystick()
-velocidad = 4.5
+velocidad = valor_exportado('velocidad', 4.5)
 
+# Si agregas un HUD Joystick en modo 2D, este mismo script lo leerá.
 def actualizar(delta, tiempo):
     mover(joystick_x() * velocidad * delta, 0, joystick_y() * velocidad * delta)
 
 al_actualizar(actualizar)
 `;
-function saveCurrentScriptEditor(){if(!selected||htmlMode||!$('codePanel').classList.contains('open'))return;const lang=pythonMode?'python':spanishMode?'espanol':'javascript';selected.userData.script=$('codeEditor').value;selected.userData.scriptLanguage=lang;selected.userData.scriptVariants||={};selected.userData.scriptVariants[lang]=selected.userData.script;}
-function openScriptLanguage(language){
+function saveCurrentScriptEditor(){if(!selected||htmlMode||!$('codePanel').classList.contains('open'))return;selected.userData.script=$('codeEditor').value;selected.userData.scriptLanguage='python';selected.userData.scriptVariants||={};selected.userData.scriptVariants.python=selected.userData.script;}
+function openPythonScript(){
   if(isPlaying)stopPlay();if(!selected){toast('Selecciona primero un objeto para asignarle un script');return;}
-  saveCurrentScriptEditor();const object=selected;object.userData.scriptVariants||={};const current=object.userData.scriptLanguage||'javascript';
-  if(current!==language){object.userData.scriptVariants[current]=object.userData.script||'';object.userData.script=object.userData.scriptVariants[language]??(language==='python'?pythonStarter:language==='espanol'?spanishStarter:'');object.userData.scriptLanguage=language;}
-  htmlMode=false;spanishMode=language==='espanol';pythonMode=language==='python';$('tabCoding').classList.add('active');$('scriptLanguageSelect').value=language;
-  $('codePanel').classList.add('open');$('codeEditor').value=object.userData.script||'';$('codeEditor').classList.remove('html-code');$('codeEditor').disabled=false;
-  $('playerTemplateBtn').style.display=language==='javascript'?'inline-block':'none';$('pythonTemplateBtn').style.display=language==='python'?'inline-block':'none';$('spanishTemplateBtn').style.display=language==='espanol'?'inline-block':'none';$('htmlTemplateBtn').style.display='none';
-  $('scriptTarget').textContent=language==='javascript'?`JavaScript · ECMAScript · ${object.name}`:language==='python'?`Python 3 · ${object.name}`:`Español Magic · ${object.name}`;
-  $('runCodeBtn').textContent=language==='javascript'?'▶ Ejecutar JS':'▶ Ejecutar';$('codeEditor').placeholder=language==='python'?'# Escribe Python 3 para este objeto':language==='espanol'?'# Escribe comandos en español':'// Escribe JavaScript para este objeto';
-  updateCodeHighlight();renderExportFields(object);if(language==='python')setCodeOutput('Python 3 en el dispositivo · funciones Magic: mover, joystick_x/y, al_actualizar, crear_cubo, texto_hud, al_tocar_hud.','info');else if(language==='espanol')renderSpanishPreview();else setCodeOutput('Listo para editar. Pulsa Ejecutar o Play para probar.','info');refreshHtmlUiVisibility();$('codeEditor').focus();scheduleSceneSave();
+  saveCurrentScriptEditor();const object=selected;object.userData.scriptVariants||={};
+  const legacyLanguage=object.userData.scriptLanguage||'javascript';if(legacyLanguage!=='python'&&object.userData.script){object.userData.scriptVariants[legacyLanguage]=object.userData.script;}
+  object.userData.script=object.userData.scriptVariants.python??(object.userData.scriptLanguage==='python'?object.userData.script:pythonStarter);
+  object.userData.scriptLanguage='python';object.userData.scriptVariants.python=object.userData.script;
+  htmlMode=false;spanishMode=false;pythonMode=true;$('tabCoding').classList.add('active');
+  $('codePanel').classList.add('open');$('codeEditor').value=object.userData.script;$('codeEditor').classList.remove('html-code');$('codeEditor').disabled=false;
+  $('playerTemplateBtn').style.display='inline-block';$('htmlUiBtn').style.display='inline-block';$('htmlTemplateBtn').style.display='none';
+  $('scriptTarget').textContent=`Python 3 · ${object.name}`;$('runCodeBtn').textContent='▶ Ejecutar Python';$('codeEditor').placeholder='# Escribe Python para este objeto';
+  updateCodeHighlight();renderExportFields(object);setCodeOutput('Python 3 · scripts de juego, HUD, joystick, partículas, objetos, audio y efectos.','info');refreshHtmlUiVisibility();$('codeEditor').focus();scheduleSceneSave();
 }
-function openCode(){const language=$('scriptLanguageSelect').value;if(language==='html')openHtmlUi();else openScriptLanguage(language);}
+function openCode(){openPythonScript();}
 $('tabCoding').onclick=openCode;
-$('scriptLanguageSelect').onchange=()=>{const language=$('scriptLanguageSelect').value;if(language==='html'){openHtmlUi();return;}if(!selected){toast('Selecciona un objeto primero para abrir su script');$('scriptLanguageSelect').value='javascript';return;}openScriptLanguage(language);};
+$('htmlUiBtn').onclick=openHtmlUi;
 $('closeCodeBtn').onclick = () => {$('codePanel').classList.remove('open');refreshHtmlUiVisibility();};
 $('runCodeBtn').onclick = async () => {
   if(htmlMode){applyHtmlUi(true);return;}
   if (!selected) { toast('Selecciona un objeto antes de ejecutar'); return; }
-  const language=pythonMode?'python':spanishMode?'espanol':'javascript';selected.userData.scriptLanguage=language;selected.userData.script=$('codeEditor').value;selected.userData.scriptVariants||={};selected.userData.scriptVariants[language]=selected.userData.script;
-  if(spanishMode){const result=transpileSpanishGameScript(selected.userData.script);if(result.errors.length){setCodeOutput(`ERROR Script español\n${result.errors.join('\n')}`,'error');toast('Revisa los comandos del Script español');return;}}
-  try { await runObjectScript(selected, true); refreshList();scheduleSceneSave(); }
+  pythonMode=true;spanishMode=false;selected.userData.scriptLanguage='python';selected.userData.script=$('codeEditor').value;selected.userData.scriptVariants||={};selected.userData.scriptVariants.python=selected.userData.script;
+  try { await runPythonObjectScript(selected, true); refreshList();scheduleSceneSave(); }
   catch (error) { console.error(error); }
 };
-$('pythonTemplateBtn').onclick=()=>{if(!selected)return;$('codeEditor').value=pythonStarter;selected.userData.scriptLanguage='python';selected.userData.script=pythonStarter;selected.userData.scriptVariants||={};selected.userData.scriptVariants.python=pythonStarter;updateCodeHighlight();scheduleSceneSave();setCodeOutput('Plantilla de controlador Python 3 cargada. Pulsa Ejecutar o Play.','info');toast('Controlador Python listo');};
-
 async function enterPlay() {
   if (isPlaying) return;
   if(is2D)exit2D();
