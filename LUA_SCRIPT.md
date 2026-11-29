@@ -31,13 +31,13 @@ El parser y la VM implementan **Lua 5.3**: funciones, closures, tablas, metatabl
 
 - **Transformar el objeto asignado:** `self.position`, `self.rotation`, `self.scale`; son objetos Three.js accesibles desde Lua. `self` es el objeto que lleva el script.
 - **Crear mallas:** `add_cube(name)`, `add_sphere(name)`, `add_cylinder(name)`, `add_cone(name)`, `add_torus(name)`.
-- **Crear y actualizar HUD:** `add_hud_text(text, x, y)`, `add_hud_button(text, x, y, icon)`, `add_hud_joystick()`, `on_hud_pressed(label, callback)`, `set_hud_text(widget, text)`, `set_hud_position(widget, x, y)`. `x` e `y` son porcentajes del viewport; conserva la referencia `widget` que devuelven los constructores.
-- **Partículas:** `create_particles({name="Chispas", count=240, speed=1.8, size=0.12, color="#ffbb55", preset="sparks", spread=2.5, gravity=-9.8, opacity=0.9, blending="additive", x=0, y=1, z=0})`. Parámetros: cantidad (hasta 2000), velocidad, tamaño, color, dispersión, gravedad, opacidad y mezcla aditiva/normal. Presets: `fuego`, `chispas`/`sparks`, `lluvia`/`rain`, `nieve`/`snow`. El rendimiento depende del dispositivo y la cantidad.
-- **Shaders GLSL personalizados:** `create_shader_material(vertexSource, fragmentSource)`, `apply_shader(material)`/`set_shader_material(material)` y `set_shader_uniform(material, name, value)`. Usa shaders GLSL compatibles con WebGL/Three.js; están limitados por el móvil/GPU y no equivalen a Shader Graph ni a shaders de Godot.
+- **Crear y actualizar HUD a color:** `add_hud_text(text, x, y, estilo)`, `add_hud_button(text, x, y, icon, estilo)`, `add_hud_joystick()`, `on_hud_pressed(label, callback)`, `set_hud_text(widget, text)`, `set_hud_position(widget, x, y)`, `set_hud_style(widget, estilo)`. El estilo acepta `color`, `backgroundColor`, `borderColor`, `fontFamily`, `fontWeight`, `fontSize`, `radius`, `padding`, `borderWidth`, `opacity`, `textShadow`, `boxShadow`. `x` e `y` son porcentajes; conserva la referencia retornada.
+- **Partículas:** `create_dust({count=280, color="#d7d1c0", size=0.16})` crea motas de polvo suave alrededor del objeto que tiene el script. `create_particles({name="Chispas", count=240, speed=1.8, size=0.12, color="#ffbb55", preset="sparks", spread=2.5, gravity=-9.8, opacity=0.9, blending="additive", x=0, y=1, z=0})` permite partículas configurables. Cantidad hasta 2000; los emisores Lua siguen al objeto dueño. Presets: `dust`/`polvo`, `fuego`, `chispas`/`sparks`, `lluvia`/`rain`, `nieve`/`snow`. El rendimiento depende de la GPU y la cantidad.
+- **Shaders GLSL personalizados:** `create_shader_material(vertexSource, fragmentSource)`, `create_shader("rainbow")` o `create_rainbow_shader()`, `apply_shader(material)`/`set_shader_material(material)` y `set_shader_uniform(material, name, value)`. `apply_rainbow_shader()` aplica el preset animado directamente al objeto que lleva el script. Usa GLSL compatible con WebGL/Three.js; está limitado por el móvil/GPU y no equivale a Shader Graph ni a shaders de Godot.
 - **Iluminación:** `create_light(name, color, intensity, distance, x, y, z)`, `set_emission(self, color, intensity)`.
 - **Postprocesado:** `create_post_process({enabled=true, bloom=0.8, threshold=0.75, vignette=0.35, grain=0.08, saturation=1})` y `set_post_process({...})`. Bloom consume GPU y los efectos se muestran durante Play.
 - **Entorno:** `set_world_environment({ambient=2, sunIntensity=3, fogEnabled=true, fogNear=20, fogFar=70})`.
-- **Escena y transformaciones:** `get_node(name)`, `get_node_or_null(name)`, `add_group(name)`, `add_child(node)`, `queue_free(node)`, `create_camera()`, `create_area3d(name)`, `set_position(node,x,y,z)`, `translate(node,x,y,z)`, `set_rotation(node,x,y,z)` (grados), `set_scale(node,x,y,z)`, `look_at(node,x,y,z)`, `set_visible(node,bool)`, `raycast(origin,direction,maxDistance)`.
+- **Escena y transformaciones:** `get_node(name)`, `get_node_or_null(name)`, `add_group(name)`, `add_child(node)`, `queue_free(node)`, `create_camera()`, `create_follow_camera(distance,height)` (parenta una cámara al jugador y compensa su escala), `create_area3d(name)`, `set_position(node,x,y,z)`, `translate(node,x,y,z)`, `set_rotation(node,x,y,z)` (grados), `set_scale(node,x,y,z)`, `look_at(node,x,y,z)`, `set_visible(node,bool)`, `raycast(origin,direction,maxDistance)`.
 - **Área de detección:** `body_entered.connect(function(body) ... end)`; las entradas se detectan con cajas delimitadoras simplificadas, no con físicas completas.
 - **Animación y sonido:** `play_animation(name)`, `play_sound(name)`, `create_audio_source(name)`. Para que suene, importa primero un audio en un `Audio Source` desde Assets; luego el script puede reproducirlo por nombre.
 - **Entrada:** `Input.is_action_pressed("jump")`, `Input.get_vector("left", "right", "up", "down")`, `enable_joystick()`, `joystick_x()`, `joystick_y()`. `jump`, flechas y WASD están mapeados en el editor.
@@ -100,3 +100,35 @@ end
 ```
 
 Los objetos, partículas, HUD y materiales creados por el script se tratan como recursos de ejecución: al volver a ejecutar ese objeto o salir de Play, el editor los limpia para que no se acumulen ni queden guardados por accidente. El HUD fijo que se añade desde la pestaña 2D/HUD sí se conserva en la escena. Al cargar un proyecto antiguo también se eliminan widgets HUD exactamente duplicados (mismo tipo, texto y posición), que podían quedar por ejecuciones anteriores.
+
+### HUD a color, polvo y cámara que sigue al jugador
+
+```lua
+local hpText
+
+function _ready()
+    -- Elige tú los colores: no hay textos añadidos automáticamente.
+    hpText = add_hud_text("VIDA 100/100", 5, 5, {
+        color = "#ecfff4",
+        backgroundColor = "#10251ddd",
+        borderColor = "#50e090",
+        fontSize = 17,
+        fontWeight = "bold",
+        radius = 10,
+        padding = 9,
+        boxShadow = "0 0 12px #20df8a88"
+    })
+    add_hud_button("ATACAR", 82, 82, "sword", {
+        color = "#ffffff",
+        backgroundColor = "#b52145ee",
+        borderColor = "#ff9aaa",
+        fontSize = 15,
+        radius = 18,
+        padding = 12
+    })
+    create_dust({count=320, size=0.18, spread=3.5, color="#d8d0bd"})
+    create_follow_camera(5.5, 2.4)
+end
+```
+
+La cámara sigue al objeto dueño del script (este ejemplo lo usa como jugador). También puedes mover una cámara ya parentada desde la jerarquía: al renderizar Play se actualizan su matriz mundial y las transformaciones de sus padres.
