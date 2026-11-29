@@ -6,18 +6,51 @@ MagicMobile3D ejecuta scripts usando **Fengari, una VM que implementa semántica
 
 ```lua
 local move_speed = 4.5
+local acceleration = 12.0
+local slide_friction = 2.5
+local turn_speed = 10.0
+local velocity_x = 0
+local velocity_z = 0
 
 function _ready()
     enable_joystick()
-    -- El HUD es opcional; no se crea automáticamente.
-    -- add_hud_text("PUNTOS: 0", 5, 5)
-    -- add_hud_button("SALTO", 82, 80, "jump")
 end
 
 function _process(delta)
-    local direction = Vector3(joystick_x(), 0, joystick_y())
-    self.position.x = self.position.x + direction.x * move_speed * delta
-    self.position.z = self.position.z + direction.z * move_speed * delta
+    -- El joystick siempre se interpreta desde la vista horizontal de la cámara.
+    local yaw = camera_yaw()
+    local stick_x = joystick_x()
+    local forward_input = -joystick_y()
+
+    local target_x = math.cos(yaw) * stick_x - math.sin(yaw) * forward_input
+    local target_z = -math.sin(yaw) * stick_x - math.cos(yaw) * forward_input
+    local length = math.sqrt(target_x * target_x + target_z * target_z)
+    if length > 1 then
+        target_x = target_x / length
+        target_z = target_z / length
+        length = 1
+    end
+
+    if length > 0.05 then
+        target_x = target_x * move_speed
+        target_z = target_z * move_speed
+        local blend = math.min(acceleration * delta, 1)
+        velocity_x = velocity_x + (target_x - velocity_x) * blend
+        velocity_z = velocity_z + (target_z - velocity_z) * blend
+
+        local facing = math.atan(-velocity_x, -velocity_z)
+        local diff = math.atan(math.sin(facing - self.rotation.y), math.cos(facing - self.rotation.y))
+        self.rotation.y = self.rotation.y + diff * math.min(turn_speed * delta, 1)
+    else
+        local friction = math.exp(-slide_friction * delta)
+        velocity_x = velocity_x * friction
+        velocity_z = velocity_z * friction
+        if math.abs(velocity_x) < 0.02 then velocity_x = 0 end
+        if math.abs(velocity_z) < 0.02 then velocity_z = 0 end
+    end
+
+    self.position.x = self.position.x + velocity_x * delta
+    self.position.z = self.position.z + velocity_z * delta
 end
 ```
 
@@ -40,7 +73,7 @@ El parser y la VM implementan **Lua 5.3**: funciones, closures, tablas, metatabl
 - **Escena y transformaciones:** `get_node(name)`, `get_node_or_null(name)`, `add_group(name)`, `add_child(node)`, `queue_free(node)`, `create_camera()`, `create_follow_camera(distance,height)` (parenta una cámara al jugador y compensa su escala), `create_area3d(name)`, `set_position(node,x,y,z)`, `translate(node,x,y,z)`, `set_rotation(node,x,y,z)` (grados), `set_scale(node,x,y,z)`, `look_at(node,x,y,z)`, `set_visible(node,bool)`, `raycast(origin,direction,maxDistance)`.
 - **Área de detección:** `body_entered.connect(function(body) ... end)`; las entradas se detectan con cajas delimitadoras simplificadas, no con físicas completas.
 - **Animación y sonido:** `play_animation(name)`, `play_sound(name)`, `create_audio_source(name)`. Para que suene, importa primero un audio en un `Audio Source` desde Assets; luego el script puede reproducirlo por nombre.
-- **Entrada:** `Input.is_action_pressed("jump")`, `Input.get_vector("left", "right", "up", "down")`, `enable_joystick()`, `joystick_x()`, `joystick_y()`. `jump`, flechas y WASD están mapeados en el editor.
+- **Entrada:** `Input.is_action_pressed("jump")`, `Input.get_vector("left", "right", "up", "down")`, `enable_joystick()`, `joystick_x()`, `joystick_y()`, `camera_yaw()` (ángulo horizontal de la cámara activa, en radianes). `jump`, flechas y WASD están mapeados en el editor.
 - **Utilidades:** `Vector2(x,y)`, `Vector3(x,y,z)`, `Color(value)`, `Time.get_ticks_msec()`, `move_toward(a,b,amount)`, `move_and_slide()`, `print(...)`.
 
 Las tablas Lua de opciones se copian a valores JavaScript antes de entregarlas al editor. No se instala ni descarga ningún script Lua durante la ejecución; el runtime queda dentro de la APK.
