@@ -1,12 +1,12 @@
 {
   "name": "magicmobile3d",
-  "version": "0.18.1",
+  "version": "0.19.0",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "vite build",
     "build:apk": "npm run build && cordova build android --debug",
-    "test:mg": "node src/mgscript.test.js"
+    "test:lua": "node src/lua-runtime.test.js"
   },
   "dependencies": {
     "cordova-android": "^14.0.1",
@@ -16,6 +16,8 @@
   },
   "devDependencies": {
     "vite": "^6.4.1",
-    "cordova": "^13.0.0"
+    "cordova": "^13.0.0",
+    "fengari": "0.1.5",
+    "fengari-interop": "0.1.4"
   }
 }

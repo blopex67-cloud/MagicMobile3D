@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { compileMG } from './mgscript.js';
-import { readMGScript, writeMGScript } from './mgscript-store.js';
+import { createLuaRuntime } from './lua-runtime.js';
+import { readLuaScript, writeLuaScript, adoptLuaScript } from './lua-script-store.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -13,6 +13,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import './style.css';
 
 const $ = (id) => document.getElementById(id);
+const luaEngine=createLuaRuntime(window.fengari);
 const HUD_ICONS={play:'<path d="m8 5 12 7-12 7z"/>',pause:'<path d="M8 5h3v14H8zM15 5h3v14h-3z"/>',jump:'<path d="M12 19V5m-6 6 6-6 6 6"/>',hand:'<path d="M8 12V6a2 2 0 0 1 4 0v5-7a2 2 0 0 1 4 0v8-5a2 2 0 0 1 4 0v7a7 7 0 0 1-7 7h-1a7 7 0 0 1-6-3l-3-4a2 2 0 0 1 3-2z"/>',bag:'<path d="M4 8h16l-1 12H5L4 8Zm4 0a4 4 0 0 1 8 0"/>',heart:'<path d="M20.8 8.6c0 4.2-8.8 10-8.8 10S3.2 12.8 3.2 8.6A4.5 4.5 0 0 1 12 6.4a4.5 4.5 0 0 1 8.8 2.2Z"/>',gear:'<circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.8-.7a8 8 0 0 1-1.6.9l-.3 1.9h-2.8l-.3-1.9a8 8 0 0 1-1.7-.9l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.7-.9l.3-1.9h2.8l.3 1.9a8 8 0 0 1 1.6.9l1.8-.7 1.4 2.4-1.4 1.1a7 7 0 0 1-.1 2Z"/>',sword:'<path d="m14 6 4-4 4 4-4 4m-2-2L7 17m-2 0 2 2-3 3-2-2z"/>'};
 
 const viewport = $('viewport');
@@ -61,7 +62,7 @@ let selected = null;
 let serial = 0;
 let activeTool = 'translate';
 let snapEnabled = false;
-let mgScriptRuntime = new Map();
+let luaScriptRuntime = new Map();
 let isPlaying = false;
 let is2D = false;
 let savedEditorView = null;
@@ -410,7 +411,7 @@ function updateInspector() {
 }
 function choose(object) {
   // Persist the previous object's editor contents before changing selection.
-  if(selected&&$('codePanel').classList.contains('open')){writeMGScript(selected,$('codeEditor').value);scheduleSceneSave();}
+  if(selected&&$('codePanel').classList.contains('open')){writeLuaScript(selected,$('codeEditor').value);scheduleSceneSave();}
   selectedHud = null;$('duplicateObjectBtn').style.display=object&&!is2D?'block':'none';$('resetTransformBtn').style.display=object&&!is2D?'block':'none';
   $('transformInspector').style.display='block';$('hudInspector').style.display='none';$('materialInspector').style.display='none';$('worldEnvironmentInspector').style.display='none';$('postProcessInspector').style.display='none';$('soundInspector').style.display='none';$('particleInspector').style.display='none';$('objectScriptBtn').style.display='block';$('scriptExports').style.display='none';$('modelAnimations').style.display='none';
   document.querySelectorAll('.hud-widget').forEach((node) => node.classList.remove('selected'));
@@ -421,7 +422,7 @@ function choose(object) {
     selectionBox.visible = false;
     $('mainCameraBtn').style.display = 'none';$('materialInspector').style.display='none';$('worldEnvironmentInspector').style.display='none';$('soundInspector').style.display='none';$('particleInspector').style.display='none';
     $('selectedName').textContent = 'Properties';
-    $('scriptTarget').textContent = 'Magic GDScript · selecciona un objeto';
+    $('scriptTarget').textContent = 'Lua 5.3 · selecciona un objeto';
     $('codeEditor').value = '';
     $('codeEditor').disabled = true;
     return;
@@ -430,9 +431,9 @@ function choose(object) {
   $('mainCameraBtn').style.display = object.userData.kind === 'camera' ? 'block' : 'none';
   $('mainCameraBtn').textContent = object.userData.main ? '✓ Cámara de juego principal' : '◎ Usar como cámara de juego';
   updateInspector();
-  $('scriptTarget').textContent=`Magic GDScript · ${object.name||'Object'} · .mg`;$('objectScriptBtn').textContent='{} Script .mg de este objeto';$('mgTemplateBtn').style.display='inline-block';
+  $('scriptTarget').textContent=`Lua 5.3 · ${object.name||'Object'} · .lua`;$('objectScriptBtn').textContent='{} Script Lua de este objeto';$('luaTemplateBtn').style.display='inline-block';
   // The editor is object-scoped: switching hierarchy rows always loads that object's own script.
-  $('codeEditor').value=readMGScript(object);
+  $('codeEditor').value=readLuaScript(object);
   renderExportFields(object);updateCodeHighlight();
   selectionBox.visible = !isPlaying;
   if (!isPlaying) transformControls.attach(object);
@@ -586,7 +587,7 @@ function restoreScene() {
       if (saved.rotation) object.rotation.fromArray(saved.rotation);
       if (saved.scale) object.scale.fromArray(saved.scale);
       if (saved.color !== undefined && object.material?.color) object.material.color.setHex(saved.color);
-      object.userData.script = saved.script || '';object.userData.scriptLanguage=saved.scriptLanguage||'javascript';object.userData.scriptVariants=saved.scriptVariants||{};object.userData.scriptExports=saved.scriptExports||{};object.userData.materialOverride=saved.materialOverride||null;object.userData.assetId=saved.assetId||'';object.userData.assetExt=saved.assetExt||'';if(saved.sound)object.userData.sound=saved.sound;if(saved.kind==='worldEnvironment'){activeWorldEnvironment=object;object.userData.worldSettings={...WORLD_DEFAULTS,...(saved.worldSettings||worldSettings)};}
+      object.userData.script = saved.script || '';object.userData.scriptLanguage=saved.scriptLanguage||'legacy';object.userData.scriptVariants=saved.scriptVariants||{};object.userData.scriptExports=saved.scriptExports||{};object.userData.materialOverride=saved.materialOverride||null;object.userData.assetId=saved.assetId||'';object.userData.assetExt=saved.assetExt||'';if(saved.sound)object.userData.sound=saved.sound;if(saved.kind==='worldEnvironment'){activeWorldEnvironment=object;object.userData.worldSettings={...WORLD_DEFAULTS,...(saved.worldSettings||worldSettings)};}
       if(saved.parent) parentLinks.push([object,saved.parent]);
       if(saved.main) object.userData.main=true;
     }
@@ -616,7 +617,8 @@ function createPostProcessNode(settings={}){const node=new THREE.Group();node.na
 $('assetPostProcess').onclick=()=>{ensure3DMode();createPostProcessNode();};
 $('postFxEnabled').onchange=()=>applyPostProcessing({enabled:$('postFxEnabled').checked});
 for(const [id,key,out] of [['postFxBloom','bloom','postFxBloomValue'],['postFxThreshold','threshold','postFxThresholdValue'],['postFxVignette','vignette','postFxVignetteValue'],['postFxGrain','grain','postFxGrainValue'],['postFxSaturation','saturation','postFxSaturationValue']])$(id).oninput=()=>{const value=Number($(id).value);$(out).textContent=value.toFixed(2);applyPostProcessing({[key]:value});};
-$('assetArea3D').onclick=()=>{ensure3DMode();const area=new THREE.Group();area.name=`Area3D ${++serial}`;area.userData.kind='area';area.userData.areaSize=[2,2,2];area.userData.areaCallbacks=[];area.userData.areaEntered=new Set();const visual=new THREE.Mesh(new THREE.BoxGeometry(2,2,2),new THREE.MeshBasicMaterial({color:0x56d7d0,wireframe:true,transparent:true,opacity:.6}));visual.name='Area3D gizmo';area.add(visual);area.userData.editorGlyph=visual;area.position.y=1;scene.add(area);objects.push(area);choose(area);scheduleSceneSave();toast('Area3D añadido: usa body_entered.connect(_al_entrar) en un script .mg');};
+function createAreaNode(name=`Area3D ${++serial}`){const area=new THREE.Group();area.name=name;area.userData.kind='area';area.userData.areaSize=[2,2,2];area.userData.areaCallbacks=[];area.userData.areaEntered=new Set();const visual=new THREE.Mesh(new THREE.BoxGeometry(2,2,2),new THREE.MeshBasicMaterial({color:0x56d7d0,wireframe:true,transparent:true,opacity:.6}));visual.name='Area3D gizmo';area.add(visual);area.userData.editorGlyph=visual;area.position.y=1;scene.add(area);objects.push(area);scheduleSceneSave();return area;}
+$('assetArea3D').onclick=()=>{ensure3DMode();const area=createAreaNode();choose(area);toast('Area3D añadido: usa body_entered.connect(function(body) ... end) en Lua');};
 function updateAreaNodes(){for(const area of objects.filter(o=>o.userData.kind==='area')){const size=area.userData.areaSize||[2,2,2],center=area.getWorldPosition(new THREE.Vector3()),half=new THREE.Vector3(size[0]/2,size[1]/2,size[2]/2),bounds=new THREE.Box3(center.clone().sub(half),center.clone().add(half));const entered=area.userData.areaEntered||=new Set(),next=new Set();for(const other of objects){if(other===area||other.userData.kind==='area'||['light','camera','worldEnvironment','postProcess','sound'].includes(other.userData.kind)||!other.visible)continue;const box=new THREE.Box3().setFromObject(other);if(box.isEmpty()||!bounds.intersectsBox(box))continue;next.add(other);if(!entered.has(other))for(const callback of area.userData.areaCallbacks||[]){try{callback(other);}catch(error){console.error('Area3D callback',error);setCodeOutput(`ERROR Area3D · ${error.message||error}`,'error');}}}area.userData.areaEntered=next;}}
 for (const button of document.querySelectorAll('[data-asset="box"]')) button.onclick = () => {ensure3DMode();addPrimitive('box');};
 for (const button of document.querySelectorAll('[data-asset="sphere"]')) button.onclick = () => {ensure3DMode();addPrimitive('sphere');};
@@ -776,7 +778,7 @@ renderer.domElement.addEventListener('pointerup', (event) => {
 
 function persistScene(showToast=true) {
   try {
-    const data = { version: 17, environment: currentEnvironmentKey, worldSettings, postFxSettings, objects: objects.filter((object) => ['box','sphere','plane','cylinder','cone','torus','2d','model','camera','light','worldEnvironment','sound','particles','postProcess','area'].includes(object.userData.kind)).map((object) => ({ name: object.name, kind: object.userData.kind, position: object.position.toArray(), rotation: object.rotation.toArray(), scale: object.scale.toArray(), color: object.material?.color?.getHex?.() ?? 0x8b91ff, script: object.userData.script || '', scriptLanguage:object.userData.scriptLanguage||'mg',scriptVariants:object.userData.scriptVariants||{}, scriptExports:object.userData.scriptExports||{}, materialOverride:object.userData.materialOverride||null, assetId:object.userData.assetId||'', assetExt:object.userData.assetExt||'', sound:object.userData.sound||null, particles:object.userData.particles?{count:object.userData.particles.count,speed:object.userData.particles.speed,size:object.userData.particles.size,color:object.userData.particles.color,preset:object.userData.particles.preset}:null, worldSettings:object.userData.kind==='worldEnvironment'?object.userData.worldSettings:null, postProcess:object.userData.kind==='postProcess'?object.userData.postProcess:null, areaSize:object.userData.kind==='area'?object.userData.areaSize:null, parent: objects.includes(object.parent) ? object.parent.name : null, main: !!object.userData.main, intensity: object.intensity, distance: object.distance })) , hud: hudObjects.map(({id,name,type,text,icon,x,y,scale,hidden})=>({id,name,type,text,icon,x,y,scale,hidden:!!hidden})) };
+    const data = { version: 19, environment: currentEnvironmentKey, worldSettings, postFxSettings, objects: objects.filter((object) => ['box','sphere','plane','cylinder','cone','torus','2d','model','camera','light','worldEnvironment','sound','particles','postProcess','area'].includes(object.userData.kind)).map((object) => ({ name: object.name, kind: object.userData.kind, position: object.position.toArray(), rotation: object.rotation.toArray(), scale: object.scale.toArray(), color: object.material?.color?.getHex?.() ?? 0x8b91ff, script: object.userData.script || '', scriptLanguage:object.userData.scriptLanguage||(object.userData.script?.trim()?'legacy':'lua'),scriptVariants:object.userData.scriptVariants||{}, scriptExports:object.userData.scriptExports||{}, materialOverride:object.userData.materialOverride||null, assetId:object.userData.assetId||'', assetExt:object.userData.assetExt||'', sound:object.userData.sound||null, particles:object.userData.particles?{count:object.userData.particles.count,speed:object.userData.particles.speed,size:object.userData.particles.size,color:object.userData.particles.color,preset:object.userData.particles.preset}:null, worldSettings:object.userData.kind==='worldEnvironment'?object.userData.worldSettings:null, postProcess:object.userData.kind==='postProcess'?object.userData.postProcess:null, areaSize:object.userData.kind==='area'?object.userData.areaSize:null, parent: objects.includes(object.parent) ? object.parent.name : null, main: !!object.userData.main, intensity: object.intensity, distance: object.distance })) , hud: hudObjects.map(({id,name,type,text,icon,x,y,scale,hidden})=>({id,name,type,text,icon,x,y,scale,hidden:!!hidden})) };
     localStorage.setItem('magicmobile3d-scene-v8', JSON.stringify(data));
     if(showToast) toast('Escena, modelos y scripts guardados en este teléfono');
     return true;
@@ -792,9 +794,9 @@ function updateCodeLineNumbers(){const count=Math.max(1,$('codeEditor').value.sp
 function escapeHtml(text){return String(text).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
 function updateCodeHighlight(){
   updateCodeLineNumbers();$('codeHighlight').style.visibility='visible';$('codeEditor').style.color='transparent';$('codeEditor').style.webkitTextFillColor='transparent';
-  const text=$('codeEditor').value;const token=/#.*|\/\/[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|@[A-Za-z_][\w]*|\b(?:extends|class_name|func|var|const|static|return|if|elif|else|for|while|in|match|await|as|and|or|not|pass|break|continue|true|false|null|self|super|is|signal)\b|\b(?:Node|Node2D|Node3D|CharacterBody3D|Area3D|Vector2|Vector3|Color|Input|Time|Engine|String|Array|Dictionary)\b|\b\d+(?:\.\d+)?\b|\b(?:add_hud_text|add_hud_button|create_particles|enable_joystick|joystick_x|joystick_y|set_post_process|get_node|print|range)\b/g;
-  let out='',last=0,m;while((m=token.exec(text))){out+=escapeHtml(text.slice(last,m.index));const t=m[0];let cls=t.startsWith('#')||t.startsWith('//')?'syn-comment':t.startsWith('"')||t.startsWith("'")?'syn-string':t.startsWith('@')?'syn-annotation':/^\d/.test(t)?'syn-number':/^(extends|class_name|func|var|const|static|return|if|elif|else|for|while|in|match|await|as|and|or|not|pass|break|continue|true|false|null|self|super|is|signal)$/.test(t)?'syn-keyword':/^(Node|Node2D|Node3D|CharacterBody3D|Area3D|Vector2|Vector3|Color|Input|Time|Engine|String|Array|Dictionary|add_hud_text|add_hud_button|create_particles|enable_joystick|joystick_x|joystick_y|set_post_process|get_node|print|range)$/.test(t)?'syn-function':'syn-operator';out+=`<span class="${cls}">${escapeHtml(t)}</span>`;last=m.index+t.length;}
-  out+=escapeHtml(text.slice(last));$('codeHighlightCode').innerHTML=text.length?out+'\n':'<span class="syn-comment"># Escribe GDScript compatible aquí…</span>\n';
+  const text=$('codeEditor').value;const token=/--[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b(?:and|break|do|else|elseif|end|false|for|function|goto|if|in|local|nil|not|or|repeat|return|then|true|until|while)\b|\b(?:self|Vector2|Vector3|Color|Input|Time|math|string|table|coroutine)\b|\b\d+(?:\.\d+)?\b|\b(?:add_hud_text|add_hud_button|add_hud_joystick|create_particles|create_light|set_post_process|set_world_environment|add_cube|add_sphere|add_cylinder|add_cone|add_torus|play_sound|play_animation|print)\b/g;
+  let out='',last=0,m;while((m=token.exec(text))){out+=escapeHtml(text.slice(last,m.index));const t=m[0];let cls=t.startsWith('--')?'syn-comment':t.startsWith('"')||t.startsWith("'")?'syn-string':/^\d/.test(t)?'syn-number':/^(and|break|do|else|elseif|end|false|for|function|goto|if|in|local|nil|not|or|repeat|return|then|true|until|while)$/.test(t)?'syn-keyword':/^(self|Vector2|Vector3|Color|Input|Time|math|string|table|coroutine|add_hud_text|add_hud_button|add_hud_joystick|create_particles|create_light|set_post_process|set_world_environment|add_cube|add_sphere|add_cylinder|add_cone|add_torus|play_sound|play_animation|print)$/.test(t)?'syn-function':'syn-operator';out+=`<span class="${cls}">${escapeHtml(t)}</span>`;last=m.index+t.length;}
+  out+=escapeHtml(text.slice(last));$('codeHighlightCode').innerHTML=text.length?out+'\n':'<span class="syn-comment">-- Escribe Lua 5.3 aquí…</span>\n';
 }
 $('codeEditor').addEventListener('scroll',()=>{const pre=$('codeHighlight');pre.scrollTop=$('codeEditor').scrollTop;pre.scrollLeft=$('codeEditor').scrollLeft;$('codeLineNumbers').scrollTop=$('codeEditor').scrollTop;});
 $('expandCodeBtn').onclick=()=>{const expanded=$('codePanel').classList.toggle('expanded');$('expandCodeBtn').textContent=expanded?'⤡':'⛶';$('expandCodeBtn').title=expanded?'Reducir editor':'Ampliar editor';$('expandCodeBtn').setAttribute('aria-label',$('expandCodeBtn').title);};
@@ -829,7 +831,7 @@ async function parseModelFile(file,name,assetId='') {
   model.userData.animationClips=clips;model.userData.assetId=assetId;model.userData.assetExt=ext;normalizeImported(model,name);renderAnimations(model);return model;
 }
 async function restoreImportedModels(){
-  for(const saved of pendingSavedModels){if(!saved.assetId)continue;try{const blob=await getModelAsset(saved.assetId);if(!blob)continue;const file=new File([blob],`${saved.name||'model'}.${saved.assetExt||'glb'}`);const model=await parseModelFile(file,saved.name||'Imported Model',saved.assetId);if(saved.position)model.position.fromArray(saved.position);if(saved.rotation)model.rotation.fromArray(saved.rotation);if(saved.scale)model.scale.fromArray(saved.scale);model.userData.script=saved.script||'';model.userData.scriptLanguage=saved.scriptLanguage||'javascript';model.userData.scriptVariants=saved.scriptVariants||{};model.userData.scriptExports=saved.scriptExports||{};model.userData.materialOverride=saved.materialOverride||null;if(model.userData.materialOverride)await applyMaterialConfig(model,model.userData.materialOverride,{save:false});}catch(error){console.warn('Saved model unavailable',error);}}
+  for(const saved of pendingSavedModels){if(!saved.assetId)continue;try{const blob=await getModelAsset(saved.assetId);if(!blob)continue;const file=new File([blob],`${saved.name||'model'}.${saved.assetExt||'glb'}`);const model=await parseModelFile(file,saved.name||'Imported Model',saved.assetId);if(saved.position)model.position.fromArray(saved.position);if(saved.rotation)model.rotation.fromArray(saved.rotation);if(saved.scale)model.scale.fromArray(saved.scale);model.userData.script=saved.script||'';model.userData.scriptLanguage=saved.scriptLanguage||'legacy';model.userData.scriptVariants=saved.scriptVariants||{};model.userData.scriptExports=saved.scriptExports||{};model.userData.materialOverride=saved.materialOverride||null;if(model.userData.materialOverride)await applyMaterialConfig(model,model.userData.materialOverride,{save:false});}catch(error){console.warn('Saved model unavailable',error);}}
   for(const saved of pendingSavedModels){const child=objects.find(o=>o.userData.assetId===saved.assetId);const parent=objects.find(o=>o.name===saved.parent);if(child&&parent)parent.add(child);}
   if(selected)choose(selected);refreshList();
 }
@@ -837,7 +839,7 @@ $('codeEditor').oninput = () => {
   updateCodeLineNumbers();
   if($('codeOutput').dataset.state==='error')setCodeOutput('Editando script…','info');
   if(!selected)return;
-  writeMGScript(selected,$('codeEditor').value);
+  if(selected.userData.scriptLanguage!=='lua')adoptLuaScript(selected);writeLuaScript(selected,$('codeEditor').value);
   updateCodeHighlight();renderExportFields(selected);scheduleSceneSave();
 };
 function makeScriptApi(target) {
@@ -869,73 +871,62 @@ function makeScriptApi(target) {
     log: (...args) => { setCodeOutput(args.map(String).join(' '),'info'); },
   };
 }
-function mgNumber(value,fallback=0){const n=Number(value);return Number.isFinite(n)?n:fallback;}
-function mgVectorScale(vector,factor){if(vector?.isVector3)return vector.clone().multiplyScalar(Number(factor));if(vector?.isVector2)return vector.clone().multiplyScalar(Number(factor));return Number(vector)*Number(factor);}
-function createMGContext(target){
-  const api=makeScriptApi(target);
-  const find=(name)=>{const text=String(name);if(text==='.'||text==='self')return target;const parts=text.split('/').filter(Boolean);let root=text.startsWith('/')?scene:target;if(parts[0]==='..'){root=target.parent||scene;parts.shift();}const key=parts.at(-1)||text;return objects.find(o=>o.name===key)||root.getObjectByName?.(key)||null;};
-  target.userData.areaCallbacks||=[];const bodyEntered={connect:(callback)=>{if(typeof callback==='function')target.userData.areaCallbacks.push(callback);}};
-  const input={is_action_pressed:(action)=>{const key=String(action).toLowerCase();const map={ui_left:['arrowleft','a'],move_left:['arrowleft','a'],left:['arrowleft','a'],ui_right:['arrowright','d'],move_right:['arrowright','d'],right:['arrowright','d'],ui_up:['arrowup','w'],move_forward:['arrowup','w'],forward:['arrowup','w'],ui_down:['arrowdown','s'],move_back:['arrowdown','s'],back:['arrowdown','s'],ui_accept:[' ','enter'],jump:[' ','enter']};const joy=key==='ui_left'||key==='move_left'||key==='left'?joystickState.x<-.15:key==='ui_right'||key==='move_right'||key==='right'?joystickState.x>.15:key==='ui_up'||key==='move_forward'||key==='forward'?joystickState.y<-.15:key==='ui_down'||key==='move_back'||key==='back'?joystickState.y>.15:false;return joy||(map[key]||[]).some(k=>mgKeys.has(k));},get_vector:(left,right,up,down)=>{let x=(input.is_action_pressed(right)?1:0)-(input.is_action_pressed(left)?1:0)+joystickState.x,y=(input.is_action_pressed(down)?1:0)-(input.is_action_pressed(up)?1:0)+joystickState.y;const length=Math.hypot(x,y);if(length>1){x/=length;y/=length;}return new THREE.Vector2(x,y);}};
-  const gdApi={...api,
-    addHudText:(text,x=5,y=5)=>api.addHudText(text,x,y),addHudButton:(text,x=75,y=80)=>api.addHudButton(text,x,y),addHudJoystick:()=>{if(!hudObjects.some(h=>h.type==='joystick'))addHudWidget('joystick');refreshHudVisibility();return hudObjects.find(h=>h.type==='joystick');},
-    createParticles:(options={})=>api.addParticles(options),createLight:(name='Light',color='#ffd995',intensity=20,distance=13,x=0,y=2.5,z=0)=>{const light=new THREE.PointLight(color,intensity,distance);light.name=name;light.userData.kind='light';light.position.set(x,y,z);scene.add(light);objects.push(light);scheduleSceneSave();return light;},
-    getNode:(name)=>find(name),getNodeOrNull:(name)=>find(name),addChild:(child)=>{if(child?.isObject3D){target.add(child);if(!objects.includes(child))objects.push(child);scheduleSceneSave();}return child;},queueFree:(node=target)=>{if(!node?.isObject3D)return;if(objects.includes(node)){scene.remove(node);objects.splice(objects.indexOf(node),1);}else node.parent?.remove(node);scheduleSceneSave();},
-    setPostProcess:(settings={})=>applyPostProcessing(settings),setWorldEnvironment:(settings={})=>{worldSettings={...worldSettings,...settings};applyWorldSettings(worldSettings);return worldSettings;},onAreaEntered:(callback)=>{if(typeof callback==='function')target.userData.areaCallbacks.push(callback);},
-    createCube:(name='Cube',x=0,y=0.5,z=0)=>{const node=api.addCube(name);node.position.set(x,y,z);return node;},createSphere:(name='Sphere',x=0,y=0.5,z=0)=>{const node=api.addSphere(name);node.position.set(x,y,z);return node;},create_cylinder:(name='Cylinder',x=0,y=0.5,z=0)=>{const node=api.addCylinder(name);node.position.set(x,y,z);return node;},create_cone:(name='Cone',x=0,y=0.5,z=0)=>{const node=api.addCone(name);node.position.set(x,y,z);return node;},create_torus:(name='Torus',x=0,y=0.5,z=0)=>{const node=api.addTorus(name);node.position.set(x,y,z);return node;},
-    playAnimation:(name)=>api.playAnimation(target,String(name)),playSound:(name)=>api.playSound(String(name)),
-    log:(...args)=>setCodeOutput(args.map(String).join(' '),'info'),input,bodyEntered,delta:0,time:0
+function luaTableOptions(value,keys=['name','count','speed','size','color','preset','x','y','z','enabled','bloom','threshold','vignette','grain','saturation','ambient','ambientColor','sunIntensity','skyBrightness','shadows','fogEnabled','fogColor','fogNear','fogFar','distance','intensity','loop','volume','metalness','roughness']){if(!value||typeof value!=='function'||typeof value.get!=='function'||typeof value.has!=='function')return value||{};const out={};for(const key of keys)if(value.has(key))out[key]=value.get(key);return out;}
+function luaCallback(callback){if(callback&&typeof callback.get==='function'&&typeof callback.has==='function'&&typeof callback.apply==='function')return(...args)=>callback.apply(args[0],args.slice(1));if(typeof callback==='function')return callback;if(callback&&typeof callback.apply==='function')return(...args)=>callback.apply(null,args);if(callback&&typeof callback.invoke==='function')return(...args)=>callback.invoke(null,args)?.[0];return null;}
+const luaKeys=new Set();window.addEventListener('keydown',event=>{luaKeys.add(event.key.toLowerCase());for(const runtime of luaScriptRuntime.values())runtime.callbacks?.input?.({key:event.key,pressed:true});});window.addEventListener('keyup',event=>{luaKeys.delete(event.key.toLowerCase());for(const runtime of luaScriptRuntime.values())runtime.callbacks?.input?.({key:event.key,pressed:false});});
+function createLuaAudioSource(name='Audio Source') {const node=new THREE.Group();node.name=`${name} ${++serial}`;node.userData.kind='sound';node.userData.sound={assetId:'',fileName:'',volume:1,loop:false};const icon=new THREE.Mesh(new THREE.SphereGeometry(0.18,12,8),new THREE.MeshBasicMaterial({color:0x80d9ff,wireframe:true}));icon.name='Audio source gizmo';node.add(icon);node.userData.editorGlyph=icon;node.position.set(0,1,0);scene.add(node);objects.push(node);scheduleSceneSave();return node;}
+function createLuaHostApi(target){
+  const find=name=>{const text=String(name);if(text==='.'||text==='self')return target;const parts=text.split('/').filter(Boolean);const key=parts.at(-1)||text;return objects.find(o=>o.name===key)||target.getObjectByName?.(key)||null;};
+  const base=makeScriptApi(target);const isActionPressed=action=>{const key=String(action).toLowerCase();const map={ui_left:['arrowleft','a'],move_left:['arrowleft','a'],left:['arrowleft','a'],ui_right:['arrowright','d'],move_right:['arrowright','d'],right:['arrowright','d'],ui_up:['arrowup','w'],move_forward:['arrowup','w'],forward:['arrowup','w'],ui_down:['arrowdown','s'],move_back:['arrowdown','s'],back:['arrowdown','s'],ui_accept:[' ','enter'],jump:[' ','enter']};const joy=key==='ui_left'||key==='move_left'||key==='left'?joystickState.x<-.15:key==='ui_right'||key==='move_right'||key==='right'?joystickState.x>.15:key==='ui_up'||key==='move_forward'||key==='forward'?joystickState.y<-.15:key==='ui_down'||key==='move_back'||key==='back'?joystickState.y>.15:false;return joy||(map[key]||[]).some(k=>luaKeys.has(k));};
+  const input={is_action_pressed:isActionPressed,get_vector:(left,right,up,down)=>{let x=(isActionPressed(right)?1:0)-(isActionPressed(left)?1:0)+joystickState.x,y=(isActionPressed(down)?1:0)-(isActionPressed(up)?1:0)+joystickState.y;const length=Math.hypot(x,y);if(length>1){x/=length;y/=length;}return new THREE.Vector2(x,y);}};
+  const areaSignal={connect:callback=>{const fn=luaCallback(callback);if(fn){target.userData.areaCallbacks||=[];target.userData.areaCallbacks.push(fn);}}};
+  target.userData.luaVelocity||=new THREE.Vector3();let delta=0;
+  return {self:target,Vector2:(x=0,y=0)=>new THREE.Vector2(Number(x),Number(y)),Vector3:(x=0,y=0,z=0)=>new THREE.Vector3(Number(x),Number(y),Number(z)),Color:value=>new THREE.Color(value??0xffffff),Input:input,Time:{get_ticks_msec:()=>performance.now(),get_ticks_usec:()=>performance.now()*1000},body_entered:areaSignal,
+   add_cube:(name='Cube')=>base.addCube(name),add_sphere:(name='Sphere')=>base.addSphere(name),add_cylinder:(name='Cylinder')=>base.addCylinder(name),add_cone:(name='Cone')=>base.addCone(name),add_torus:(name='Torus')=>base.addTorus(name),
+   add_hud_text:(text='HUD',x=5,y=5)=>base.addHudText(text,x,y),add_hud_button:(text='BUTTON',x=75,y=80,icon='')=>base.addHudButton(text,x,y,icon),add_hud_joystick:()=>{if(!hudObjects.some(h=>h.type==='joystick'))addHudWidget('joystick');refreshHudVisibility();return hudObjects.find(h=>h.type==='joystick');},on_hud_pressed:(label,callback)=>base.onHudClick(label,luaCallback(callback)),set_hud_text:(widget,text)=>{if(!widget||typeof widget!=='object')return false;widget.text=String(text??'');renderHudWidget(widget);scheduleSceneSave();return true;},set_hud_position:(widget,x,y)=>{if(!widget||typeof widget!=='object')return false;widget.x=THREE.MathUtils.clamp(Number(x)||0,0,100);widget.y=THREE.MathUtils.clamp(Number(y)||0,0,100);widget.element.style.left=`${widget.x}%`;widget.element.style.top=`${widget.y}%`;scheduleSceneSave();return true;},
+   create_particles:options=>base.addParticles(luaTableOptions(options)),create_light:(name='Light',color='#ffd995',intensity=20,distance=13,x=0,y=2.5,z=0)=>{const light=new THREE.PointLight(color,intensity,distance);light.name=name;light.userData.kind='light';light.position.set(x,y,z);scene.add(light);objects.push(light);scheduleSceneSave();return light;},
+   set_post_process:settings=>applyPostProcessing(luaTableOptions(settings)),set_world_environment:settings=>{worldSettings={...worldSettings,...luaTableOptions(settings)};applyWorldSettings(worldSettings);return worldSettings;},get_node:find,get_node_or_null:find,
+   add_child:child=>{if(child?.isObject3D){target.add(child);if(!objects.includes(child))objects.push(child);scheduleSceneSave();}return child;},queue_free:node=>{node=node||target;if(!node?.isObject3D)return;if(objects.includes(node)){scene.remove(node);objects.splice(objects.indexOf(node),1);}else node.parent?.remove(node);scheduleSceneSave();},
+   play_sound:name=>base.playSound(name||target),play_animation:name=>base.playAnimation(target,String(name)),set_color:color=>base.setColor(color),enable_joystick:()=>enableJoystick(),joystick_x:()=>joystickState.x,joystick_y:()=>joystickState.y,
+   move_toward:(from,to,amount)=>THREE.MathUtils.damp(Number(from),Number(to),Math.max(0,Number(amount)||0),Math.max(0,delta)),move_and_slide:()=>{target.position.addScaledVector(target.userData.luaVelocity,Math.max(0,delta));return false;},
+   create_camera:()=>addGameCamera(),create_audio_source:name=>createLuaAudioSource(name),create_post_process:settings=>createPostProcessNode(luaTableOptions(settings)),create_area3d:(name)=>createAreaNode(name||undefined),print:(...args)=>setCodeOutput(args.map(v=>String(v)).join(' '),'info'),bind_callbacks:()=>{},set_delta:value=>{delta=Number(value)||0;}
   };
-  target.userData.mgVelocity||=new THREE.Vector3();gdApi.velocity=target.userData.mgVelocity;gdApi.moveAndSlide=()=>{target.position.addScaledVector(gdApi.velocity,Math.max(0,gdApi.delta||0));return false;};gdApi.moveToward=(from,to,amount)=>THREE.MathUtils.damp(Number(from),Number(to),Math.max(0,Number(amount)||0),Math.max(0,gdApi.delta||0));
-  return gdApi;
 }
-const mgKeys=new Set();window.addEventListener('keydown',event=>mgKeys.add(event.key.toLowerCase()));window.addEventListener('keyup',event=>mgKeys.delete(event.key.toLowerCase()));
-async function runMGObjectScript(object,showOutput=true){
-  const source=object?.userData?.script||'';if(!source.trim())return;
-  if(showOutput)setCodeOutput(`Ejecutando Magic GDScript: ${object.name}…`,'info');
-  try{
-    const compiled=compileMG(source),api=createMGContext(object);renderExportFields(object);
-    const rotationDegrees=new Proxy({}, {get:(_,axis)=>THREE.MathUtils.radToDeg(object.rotation[axis]||0),set:(_,axis,value)=>{if(['x','y','z'].includes(axis))object.rotation[axis]=THREE.MathUtils.degToRad(Number(value)||0);return true;}});
-    const wrap=new Function('api','THREE','self','position','global_position','rotation','rotation_degrees','scale','Vector2','Vector3','Color','mgVectorScale','Input','Time','get_node','get_node_or_null','add_child','queue_free','add_hud_text','add_hud_button','add_hud_joystick','create_particles','create_light','set_post_process','set_world_environment','enable_joystick','joystick_x','joystick_y','on_hud_pressed','get_export','body_entered','on_area_entered','create_cube','create_sphere','create_cylinder','create_cone','create_torus','play_animation','play_sound','velocity','move_and_slide','move_toward','randf','randi','lerp','clamp','deg_to_rad','rad_to_deg','is_instance_valid',`return (async()=>{\n${compiled.code}\nreturn {ready:typeof _ready==='function'?_ready:null,process:typeof _process==='function'?_process:null,physics:typeof _physics_process==='function'?_physics_process:null};\n})()`);
-    const instance=await wrap(api,THREE,object,object.position,object.position,object.rotation,rotationDegrees,object.scale,(x=0,y=0)=>new THREE.Vector2(x,y),(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z),(value)=>new THREE.Color(value),mgVectorScale,api.input,{get_ticks_msec:()=>performance.now(),get_ticks_usec:()=>performance.now()*1000},(name)=>api.getNode(name),(name)=>api.getNodeOrNull(name),(child)=>api.addChild(child),(node)=>api.queueFree(node),(text,x,y)=>api.addHudText(text,x,y),(text,x,y,icon)=>api.addHudButton(text,x,y,icon),()=>api.addHudJoystick(),(options)=>api.createParticles(options),(...args)=>api.createLight(...args),(settings)=>api.setPostProcess(settings),(settings)=>api.setWorldEnvironment(settings),()=>api.enableJoystick(),()=>joystickState.x,()=>joystickState.y,(label,callback)=>api.onHudClick(label,callback),(name,defaultValue)=>api.getExport(name,defaultValue),api.bodyEntered,callback=>api.onAreaEntered(callback),(...args)=>api.createCube(...args),(...args)=>api.createSphere(...args),(...args)=>api.create_cylinder(...args),(...args)=>api.create_cone(...args),(...args)=>api.create_torus(...args),name=>api.playAnimation(name),name=>api.playSound(name),api.velocity,()=>api.moveAndSlide(),(from,to,amount)=>api.moveToward(from,to,amount),()=>Math.random(),()=>Math.floor(Math.random()*2147483647),(a,b,t)=>THREE.MathUtils.lerp(a,b,t),(value,min,max)=>THREE.MathUtils.clamp(value,min,max),THREE.MathUtils.degToRad,THREE.MathUtils.radToDeg,value=>!!value);
-    if(typeof instance.ready==='function')await instance.ready();
-    if(typeof instance.process==='function'||typeof instance.physics==='function')runtimeCallbacks.push({target:object,callback:({delta,time})=>{api.delta=delta;api.time=time;if(typeof instance.process==='function')instance.process(delta);if(typeof instance.physics==='function')instance.physics(delta);}});
-    mgScriptRuntime.set(object,instance);if(showOutput){setCodeOutput(`✓ Magic GDScript ejecutado: ${object.name}`,'success');toast('Script .mg ejecutado');}
-  }catch(error){if(showOutput)setCodeOutput(`ERROR Magic GDScript · ${object.name}\n${error.message||error}`,'error');throw error;}
-}
-async function runObjectScript(object,showOutput=true){if(object?.userData?.scriptLanguage==='mg')return runMGObjectScript(object,showOutput);if(object?.userData?.script?.trim()&&showOutput)setCodeOutput(`El script anterior de ${object.name} no se ejecutó. Ábrelo en Coding y guárdalo como .mg para usarlo.`,'info');}
+async function runLuaObjectScript(object,showOutput=true){const source=object?.userData?.script||'';if(!source.trim())return;if(showOutput)setCodeOutput(`Ejecutando Lua 5.3: ${object.name}…`,'info');try{runtimeCallbacks=runtimeCallbacks.filter(entry=>entry.target!==object);const instance=luaEngine.run(source,createLuaHostApi(object),`${object.name||'script'}.lua`);luaScriptRuntime.get(object)?.dispose?.();luaScriptRuntime.set(object,instance);renderExportFields(object);const slots=instance.callbacks;if(slots.process||slots.physics)runtimeCallbacks.push({target:object,callback:({delta})=>{slots.process?.(delta);slots.physics?.(delta);}});if(showOutput){setCodeOutput(`✓ Lua 5.3 ejecutado: ${object.name}`,'success');toast('Script Lua ejecutado');}return instance;}catch(error){if(showOutput)setCodeOutput(`ERROR Lua · ${object.name}\n${error.message||error}`,'error');throw error;}}
+function clearLuaScripts(){for(const runtime of luaScriptRuntime.values()){try{runtime.dispose?.();}catch(error){console.warn('Lua exit callback',error);}}luaScriptRuntime.clear();}
+async function runObjectScript(object,showOutput=true){if(object?.userData?.scriptLanguage==='lua')return runLuaObjectScript(object,showOutput);if(object?.userData?.script?.trim()&&showOutput)setCodeOutput(`Este objeto tiene un script anterior ${object.userData.scriptLanguage||''}. Se conservó sin ejecutarlo; crea su versión Lua para usarlo.`,'info');}
 $('mainCameraBtn').onclick = () => { if(!selected || selected.userData.kind!=='camera') return; for(const o of objects) if(o.userData.kind==='camera') o.userData.main = o===selected; $('mainCameraBtn').textContent='✓ Cámara de juego principal'; refreshList(); toast(`${selected.name} será la cámara de Play`); };
-const gdscriptStarter=`extends Node3D
+const luaStarter=`local move_speed = 4.5
 
-@export var move_speed: float = 4.5
-
-func _ready():
+function _ready()
     enable_joystick()
     add_hud_text("MAGIC MOBILE", 5, 5)
+    add_hud_button("SALTO", 82, 80, "jump")
+end
 
-func _process(delta: float):
-    var direction = Vector3(joystick_x(), 0, joystick_y())
-    position.x += direction.x * move_speed * delta
-    position.z += direction.z * move_speed * delta
+function _process(delta)
+    local direction = Vector3(joystick_x(), 0, joystick_y())
+    self.position.x = self.position.x + direction.x * move_speed * delta
+    self.position.z = self.position.z + direction.z * move_speed * delta
+end
 `;
-function saveCurrentScriptEditor(){if(!selected||!$('codePanel').classList.contains('open'))return;writeMGScript(selected,$('codeEditor').value);}
-function openMGScript(){
-  if(isPlaying)stopPlay();if(!selected){toast('Selecciona primero un objeto para asignarle un script .mg');return;}
-  saveCurrentScriptEditor();const object=selected;object.userData.scriptVariants||={};const oldLanguage=object.userData.scriptLanguage||'javascript';
-  if(oldLanguage!=='mg'&&object.userData.script?.trim())object.userData.scriptVariants[oldLanguage]=object.userData.script;
-  writeMGScript(object,oldLanguage==='mg'?(object.userData.script||''):(object.userData.scriptVariants.mg||''));
-  $('tabCoding').classList.add('active');$('codePanel').classList.add('open');$('codeEditor').value=object.userData.script;$('codeEditor').disabled=false;
-  $('scriptTarget').textContent=`Magic GDScript · ${object.name} · .mg`;$('objectScriptBtn').textContent='{} Script .mg de este objeto';$('runCodeBtn').textContent='▶ Ejecutar .mg';$('codeEditor').placeholder='extends Node3D\n\nfunc _ready():\n    # código GDScript compatible';
-  $('mgTemplateBtn').style.display='inline-block';updateCodeHighlight();renderExportFields(object);setCodeOutput('Archivo .mg · sintaxis GDScript compatible con el runtime Three.js de MagicMobile3D.','info');$('codeEditor').focus();scheduleSceneSave();
+function saveCurrentScriptEditor(){if(!selected||!$('codePanel').classList.contains('open'))return;writeLuaScript(selected,$('codeEditor').value);}
+function openLuaScript(){
+  if(isPlaying)stopPlay();if(!selected){toast('Selecciona un objeto primero');return;}
+  saveCurrentScriptEditor();const object=selected;const previousLanguage=object.userData.scriptLanguage||'legacy';const hadLegacy=previousLanguage!=='lua'&&!!object.userData.script?.trim();const source=adoptLuaScript(object);
+  $('tabCoding').classList.add('active');$('codePanel').classList.add('open');$('codeEditor').value=source;$('codeEditor').disabled=false;
+  $('scriptTarget').textContent=`Lua 5.3 · ${object.name} · .lua`;$('objectScriptBtn').textContent='{} Script Lua de este objeto';$('runCodeBtn').textContent='▶ Ejecutar Lua';$('codeEditor').placeholder='-- Lua 5.3\nfunction _ready()\nend';$('luaTemplateBtn').style.display='inline-block';updateCodeHighlight();renderExportFields(object);
+  setCodeOutput(hadLegacy?`Este objeto tenía un script ${previousLanguage}; lo conservé en sus datos. Aquí comienza su script Lua independiente.`:'Script Lua 5.3 · VM Fengari integrada; usa la API de Magic para escena, HUD y efectos.','info');$('codeEditor').focus();scheduleSceneSave();
 }
-function openCode(){openMGScript();}
-$('objectScriptBtn').onclick=()=>{if(!selected){toast('Selecciona un objeto primero');return;}openMGScript();};
-$('mgTemplateBtn').onclick=()=>{if(!selected)return;writeMGScript(selected,gdscriptStarter);$('codeEditor').value=gdscriptStarter;$('codePanel').classList.add('open');$('scriptTarget').textContent=`Magic GDScript · ${selected.name} · .mg`;updateCodeHighlight();renderExportFields(selected);setCodeOutput('Plantilla GDScript para jugador cargada.','info');scheduleSceneSave();};
-$('mgImportBtn').onclick=()=>{if(!selected){toast('Selecciona el objeto que recibirá el script .mg');return;}$('scriptFileInput').click();};
-$('scriptFileInput').onchange=async event=>{const file=event.target.files?.[0];if(!file)return;try{const text=await file.text();openMGScript();writeMGScript(selected,text);$('codeEditor').value=text;updateCodeHighlight();renderExportFields(selected);scheduleSceneSave();toast(`Script .mg abierto: ${file.name}`);}catch(error){toast(`No se pudo abrir el script: ${error.message}`);}finally{event.target.value='';}};
-$('mgExportBtn').onclick=()=>{if(!selected){toast('Selecciona un objeto para guardar su .mg');return;}saveCurrentScriptEditor();const blob=new Blob([selected.userData.script||''],{type:'text/plain;charset=utf-8'});const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download=`${String(selected.name||'script').replace(/[^a-z0-9_-]+/gi,'_')}.mg`;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);toast('Archivo .mg guardado');};
+function openCode(){openLuaScript();}
+$('objectScriptBtn').onclick=()=>{if(!selected){toast('Selecciona un objeto primero');return;}openLuaScript();};
+$('luaTemplateBtn').onclick=()=>{if(!selected)return;writeLuaScript(selected,luaStarter);$('codeEditor').value=luaStarter;$('codePanel').classList.add('open');$('scriptTarget').textContent=`Lua 5.3 · ${selected.name} · .lua`;updateCodeHighlight();renderExportFields(selected);setCodeOutput('Plantilla Lua para jugador cargada.','info');scheduleSceneSave();};
+$('luaImportBtn').onclick=()=>{if(!selected){toast('Selecciona el objeto que recibirá el script .lua');return;}$('scriptFileInput').click();};
+$('scriptFileInput').onchange=async event=>{const file=event.target.files?.[0];if(!file)return;try{const text=await file.text();openLuaScript();writeLuaScript(selected,text);$('codeEditor').value=text;updateCodeHighlight();renderExportFields(selected);scheduleSceneSave();toast(`Script Lua abierto: ${file.name}`);}catch(error){toast(`No se pudo abrir el script: ${error.message}`);}finally{event.target.value='';}};
+$('luaExportBtn').onclick=()=>{if(!selected){toast('Selecciona un objeto para guardar su .lua');return;}saveCurrentScriptEditor();const blob=new Blob([selected.userData.script||''],{type:'text/plain;charset=utf-8'});const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download=`${String(selected.name||'script').replace(/[^a-z0-9_-]+/gi,'_')}.lua`;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);toast('Archivo .lua guardado');};
 $('tabCoding').onclick=openCode;
 $('closeCodeBtn').onclick=()=>{$('codePanel').classList.remove('open');};
-$('runCodeBtn').onclick=async()=>{if(!selected){toast('Selecciona un objeto antes de ejecutar');return;}writeMGScript(selected,$('codeEditor').value);try{await runMGObjectScript(selected,true);scheduleSceneSave();}catch(error){console.error(error);}};
+$('runCodeBtn').onclick=async()=>{if(!selected){toast('Selecciona un objeto antes de ejecutar');return;}if(selected.userData.scriptLanguage!=='lua')adoptLuaScript(selected);writeLuaScript(selected,$('codeEditor').value);try{await runLuaObjectScript(selected,true);scheduleSceneSave();}catch(error){console.error(error);}};
 async function enterPlay() {
   if (isPlaying) return;
   if(is2D)exit2D();
@@ -944,7 +935,7 @@ async function enterPlay() {
   disableJoystick();
   joystickEnabled=hudObjects.some(item=>item.type==='joystick');
   runtimeCallbacks = [];
-  mgScriptRuntime.clear();hudClickCallbacks.clear();for(const area of objects.filter(o=>o.userData.kind==='area')){area.userData.areaCallbacks=[];area.userData.areaEntered=new Set();}
+  clearLuaScripts();hudClickCallbacks.clear();for(const area of objects.filter(o=>o.userData.kind==='area')){area.userData.areaCallbacks=[];area.userData.areaEntered=new Set();}
   isPlaying = true;applyPostProcessing(postFxSettings,false);
   snapshotPlayState();
   savedEditorVisibility = { grid3D: grid3D.visible, grid2D: grid2D.visible, axes3D: axes3D.visible };
@@ -980,7 +971,7 @@ function stopPlay() {
   cancelHudDrag();
   isPlaying = false;applyPostProcessing(postFxSettings,false);
   runtimeCallbacks = [];
-  mgScriptRuntime.clear();hudClickCallbacks.clear();for(const area of objects.filter(o=>o.userData.kind==='area')){area.userData.areaCallbacks=[];area.userData.areaEntered=new Set();}
+  clearLuaScripts();hudClickCallbacks.clear();for(const area of objects.filter(o=>o.userData.kind==='area')){area.userData.areaCallbacks=[];area.userData.areaEntered=new Set();}
   disableJoystick();
   stopAllSounds();
   restorePlayState();
@@ -1051,5 +1042,5 @@ refreshHudVisibility();
 $('loading')?.remove();
 const EDITOR_ICON_PATHS={cube:'<path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/>',sphere:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/>',plane:'<path d="m3 8 9-5 9 5-9 5-9-5Zm0 8 9 5 9-5M3 12l9 5 9-5"/>',cylinder:'<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',cone:'<path d="m12 3 9 18H3L12 3Z"/><ellipse cx="12" cy="20" rx="9" ry="2"/>',torus:'<ellipse cx="12" cy="12" rx="9" ry="5"/><ellipse cx="12" cy="12" rx="4" ry="2"/>',upload:'<path d="M12 16V4m-5 5 5-5 5 5"/><path d="M4 15v5h16v-5"/>',sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',camera:'<path d="M4 7h3l2-3h6l2 3h3a2 2 0 0 1 2 2v10H2V9a2 2 0 0 1 2-2Z"/><circle cx="12" cy="12" r="3.5"/>',audio:'<path d="M3 10v4m4-7v10m4-14v18m4-13v8m4-11v14m3-10v6"/>',spark:'<path d="m12 3 1.6 6.4L20 12l-6.4 1.6L12 20l-1.6-6.4L4 12l6.4-2.6L12 3Z"/><path d="m19 14 1 3 3 1-3 1-1 3-1-3-3-1 3-1 1-3Z"/>',aperture:'<circle cx="12" cy="12" r="9"/><path d="m14.5 4.5-5 6.2 3.1 9m7-13.3-8.4 1.5-6.1 7m16.7-1.5-7.8-3.3-7.6 5.4M5 7l5.6 6.6-1.1 6.8"/>',area:'<path d="m12 3 9 5v8l-9 5-9-5V8l9-5Z"/><path d="M12 3v18M3 8l9 5 9-5"/>',text:'<path d="M4 6V4h16v2M12 4v16m-4 0h8"/>',button:'<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M8 12h8"/>',joystick:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M12 3v6m9 3h-6m-3 9v-6m-9-3h6"/>',move:'<path d="M12 3v18m-6-6 6 6 6-6M6 9l6-6 6 6M3 12h18m-6-6 6 6-6 6M9 6l-6 6 6 6"/>',rotate:'<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',scale:'<path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/><path d="m8 16 8-8m-7 0h7v7"/>',focus:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/>',grid:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18m6-18v18"/>',save:'<path d="M4 3h14l3 3v15H3V3h1Z"/><path d="M7 3v6h10V3M7 21v-8h10v8"/>',play:'<path d="m8 5 12 7-12 7z"/>',panel:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M12 8h6m-6 4h6m-6 4h4"/>'};
 function editorSvg(name){return `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${EDITOR_ICON_PATHS[name]||EDITOR_ICON_PATHS.spark}</svg>`;}
-function initEditorIcons(){for(const button of document.querySelectorAll('.asset-item')){const holder=button.querySelector('.asset-icon');if(!holder)continue;const key=button.dataset.asset||button.id;const map={box:'cube',sphere:'sphere',plane:'plane',cylinder:'cylinder',cone:'cone',torus:'torus',assetImport:'upload',assetWorldEnvironment:'sun',assetPostProcess:'aperture',assetArea3D:'area',assetLight:'sun',assetCamera:'camera',assetSound:'audio',assetParticles:'spark',assetHudText:'text',assetHudButton:'button',assetHudJoystick:'joystick'};holder.innerHTML=editorSvg(map[key]);}for(const button of document.querySelectorAll('.viewport-toolbar button')){const map={moveTool:'move',rotateTool:'rotate',scaleTool:'scale',focusTool:'focus',snapTool:'grid'};button.innerHTML=editorSvg(map[button.id]||'focus');}for(const [id,key] of [['objectsToggle','panel'],['saveBtn','save'],['playBtn','play']]){const button=$(id);if(button){const label=button.textContent.trim();button.innerHTML=editorSvg(key)+`<span>${label}</span>`;}}for(const [id,key] of [['mgTemplateBtn','spark'],['mgImportBtn','upload'],['mgExportBtn','save'],['runCodeBtn','play']]){const button=$(id);if(button){const label=button.textContent.trim();button.innerHTML=editorSvg(key)+`<span>${label}</span>`;}}}
+function initEditorIcons(){for(const button of document.querySelectorAll('.asset-item')){const holder=button.querySelector('.asset-icon');if(!holder)continue;const key=button.dataset.asset||button.id;const map={box:'cube',sphere:'sphere',plane:'plane',cylinder:'cylinder',cone:'cone',torus:'torus',assetImport:'upload',assetWorldEnvironment:'sun',assetPostProcess:'aperture',assetArea3D:'area',assetLight:'sun',assetCamera:'camera',assetSound:'audio',assetParticles:'spark',assetHudText:'text',assetHudButton:'button',assetHudJoystick:'joystick'};holder.innerHTML=editorSvg(map[key]);}for(const button of document.querySelectorAll('.viewport-toolbar button')){const map={moveTool:'move',rotateTool:'rotate',scaleTool:'scale',focusTool:'focus',snapTool:'grid'};button.innerHTML=editorSvg(map[button.id]||'focus');}for(const [id,key] of [['objectsToggle','panel'],['saveBtn','save'],['playBtn','play']]){const button=$(id);if(button){const label=button.textContent.trim();button.innerHTML=editorSvg(key)+`<span>${label}</span>`;}}for(const [id,key] of [['luaTemplateBtn','spark'],['luaImportBtn','upload'],['luaExportBtn','save'],['runCodeBtn','play']]){const button=$(id);if(button){const label=button.textContent.trim();button.innerHTML=editorSvg(key)+`<span>${label}</span>`;}}}
 initEditorIcons();
