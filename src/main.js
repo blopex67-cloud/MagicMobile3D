@@ -806,10 +806,11 @@ renderer.domElement.addEventListener('pointermove', (event) => {
   if (followTarget && playCamera.parent) {
     // Only update bounded yaw/pitch angles; the camera remains upright on the world Y axis.
     playCamera.userData.orbitYaw = (playCamera.userData.orbitYaw || 0) - dx * sensitivity;
+    const firstPerson = !!playCamera.userData.firstPerson;
     playCamera.userData.orbitPitch = THREE.MathUtils.clamp(
-      (playCamera.userData.orbitPitch ?? 0.28) - dy * sensitivity,
-      0.12,
-      1.0
+      (playCamera.userData.orbitPitch ?? (firstPerson ? 0 : 0.28)) - dy * sensitivity,
+      firstPerson ? -1.15 : 0.12,
+      firstPerson ? 1.15 : 1.0
     );
   } else {
     // Keep manually placed cameras upright too: no roll and bounded vertical tilt.
@@ -825,10 +826,25 @@ function updateFollowCamera(cameraNode) {
   const target = cameraNode.userData.followTarget;
   if (!target.parent && !objects.includes(target)) return;
   const center = target.getWorldPosition(new THREE.Vector3());
+  const yaw = Number(cameraNode.userData.orbitYaw) || 0;
+  const pitch = cameraNode.userData.firstPerson
+    ? THREE.MathUtils.clamp(Number(cameraNode.userData.orbitPitch) || 0, -1.15, 1.15)
+    : THREE.MathUtils.clamp(Number(cameraNode.userData.orbitPitch) || 0.28, 0.12, 1.0);
+
+  if (cameraNode.userData.firstPerson) {
+    const eye = center.clone();
+    eye.y += Math.max(0.2, Number(cameraNode.userData.eyeHeight) || 1.45);
+    cameraNode.parent.position.copy(eye);
+    cameraNode.up.set(0, 1, 0);
+    const cp = Math.cos(pitch);
+    const direction = new THREE.Vector3(-Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp);
+    cameraNode.lookAt(eye.clone().add(direction));
+    cameraNode.updateWorldMatrix(true, false);
+    return;
+  }
+
   center.y += Number(cameraNode.userData.followLookHeight) || 1;
   const distance = Math.max(0.5, Number(cameraNode.userData.followDistance) || 4.5);
-  const yaw = Number(cameraNode.userData.orbitYaw) || 0;
-  const pitch = THREE.MathUtils.clamp(Number(cameraNode.userData.orbitPitch) || 0.28, 0.12, 1.0);
   const horizontal = Math.cos(pitch) * distance;
   cameraNode.parent.position.set(
     center.x + Math.sin(yaw) * horizontal,
@@ -986,67 +1002,74 @@ void main(){
    add_child:reference=>{const child=resolveLuaNode(reference);if(child&&child!==target){const isNew=!objects.includes(child);target.attach(child);if(isNew){objects.push(child);trackLuaObject(target,child);}else if(!child.userData.luaRuntimeOnly)scheduleSceneSave();}return luaObjectHandle(child,target,false);},queue_free:reference=>{const node=resolveLuaNode(reference)||target;if(objects.includes(node)){scene.remove(node);objects.splice(objects.indexOf(node),1);luaNodeHandleRegistry.delete(node.userData.__magicLuaObjectHandle);}else node.parent?.remove(node);if(!node.userData.luaRuntimeOnly)scheduleSceneSave();},
    play_sound:name=>base.playSound(name||target),play_animation:name=>base.playAnimation(target,String(name)),set_color:color=>base.setColor(luaColor(color)),enable_joystick:()=>enableJoystick(),joystick_x:()=>joystickState.x,joystick_y:()=>joystickState.y,camera_yaw:()=>{const activeCamera=isPlaying&&playCamera?playCamera:(objects.find(o=>o.userData.kind==='camera'&&o.userData.main)||camera);activeCamera.updateWorldMatrix(true,false);const forward=activeCamera.getWorldDirection(new THREE.Vector3());return Math.atan2(-forward.x,-forward.z);},
    move_toward:(from,to,amount)=>THREE.MathUtils.damp(Number(from),Number(to),Math.max(0,Number(amount)||0),Math.max(0,delta)),move_and_slide:()=>{target.position.addScaledVector(target.userData.luaVelocity,Math.max(0,delta));return false;},
-   create_camera:()=>luaObjectHandle(addGameCamera({runtimeOwner:target}),target,false),create_follow_camera:(distance=4.5,height=2.2)=>{const cam=addGameCamera({runtimeOwner:target});for(const other of objects)if(other.userData.kind==='camera')other.userData.main=other===cam;const rig=new THREE.Group();rig.name=`FollowRig ${cam.name}`;rig.userData.luaRuntimeOnly=true;scene.add(rig);rig.add(cam);cam.position.set(0,0,0);cam.rotation.set(0,0,0);cam.up.set(0,1,0);cam.userData.followTarget=target;cam.userData.followDistance=Math.max(.5,Number(distance)||4.5);cam.userData.followLookHeight=Math.max(.1,Number(height)||2.2)*.45;cam.userData.orbitYaw=0;cam.userData.orbitPitch=.28;trackLuaCleanup(target,()=>rig.removeFromParent());return luaObjectHandle(cam,target,false);},create_audio_source:name=>luaObjectHandle(createLuaAudioSource(name||'Audio Source',target),target,false),create_post_process:settings=>{if(!postFxTouched){postFxTouched=true;trackLuaCleanup(target,()=>applyPostProcessing(previousPostFx,false));}return createPostProcessNode(luaTableOptions(settings),target);},create_area3d:(name)=>luaObjectHandle(createAreaNode(name||undefined,target),target,false),print:(...args)=>setCodeOutput(args.map(v=>String(v)).join(' '),'info'),bind_callbacks:()=>{},set_delta:value=>{delta=Number(value)||0;}
+   create_camera:()=>luaObjectHandle(addGameCamera({runtimeOwner:target}),target,false),create_follow_camera:(distance=4.5,height=2.2)=>{const cam=addGameCamera({runtimeOwner:target});for(const other of objects)if(other.userData.kind==='camera')other.userData.main=other===cam;const rig=new THREE.Group();rig.name=`FollowRig ${cam.name}`;rig.userData.luaRuntimeOnly=true;scene.add(rig);rig.add(cam);cam.position.set(0,0,0);cam.rotation.set(0,0,0);cam.up.set(0,1,0);cam.userData.followTarget=target;cam.userData.followDistance=Math.max(.5,Number(distance)||4.5);cam.userData.followLookHeight=Math.max(.1,Number(height)||2.2)*.45;target.updateWorldMatrix(true,false);const initialForward=target.getWorldDirection(new THREE.Vector3());cam.userData.orbitYaw=Math.atan2(-initialForward.x,-initialForward.z);cam.userData.orbitPitch=.28;cam.userData.firstPerson=false;trackLuaCleanup(target,()=>rig.removeFromParent());return luaObjectHandle(cam,target,false);},create_first_person_camera:(eyeHeight=1.45)=>{const cam=addGameCamera({runtimeOwner:target});for(const other of objects)if(other.userData.kind==='camera')other.userData.main=other===cam;const rig=new THREE.Group();rig.name=`FirstPersonRig ${cam.name}`;rig.userData.luaRuntimeOnly=true;scene.add(rig);rig.add(cam);cam.position.set(0,0,0);cam.rotation.set(0,0,0);cam.up.set(0,1,0);cam.userData.followTarget=target;cam.userData.firstPerson=true;cam.userData.eyeHeight=Math.max(.2,Number(eyeHeight)||1.45);target.updateWorldMatrix(true,false);const initialForward=target.getWorldDirection(new THREE.Vector3());cam.userData.orbitYaw=Math.atan2(-initialForward.x,-initialForward.z);cam.userData.orbitPitch=0;const hidden=[];target.traverse(child=>{if(child.isMesh){hidden.push([child,child.visible]);child.visible=false;}});trackLuaCleanup(target,()=>{for(const [mesh,visible] of hidden)mesh.visible=visible;});trackLuaCleanup(target,()=>rig.removeFromParent());return luaObjectHandle(cam,target,false);},create_audio_source:name=>luaObjectHandle(createLuaAudioSource(name||'Audio Source',target),target,false),create_post_process:settings=>{if(!postFxTouched){postFxTouched=true;trackLuaCleanup(target,()=>applyPostProcessing(previousPostFx,false));}return createPostProcessNode(luaTableOptions(settings),target);},create_area3d:(name)=>luaObjectHandle(createAreaNode(name||undefined,target),target,false),print:(...args)=>setCodeOutput(args.map(v=>String(v)).join(' '),'info'),bind_callbacks:()=>{},set_delta:value=>{delta=Number(value)||0;}
   };
 }
 async function runLuaObjectScript(object,showOutput=true){const source=object?.userData?.script||'';if(!source.trim())return;if(showOutput)setCodeOutput(`Ejecutando Lua 5.3: ${object.name}…`,'info');try{runtimeCallbacks=runtimeCallbacks.filter(entry=>entry.target!==object);luaScriptRuntime.get(object)?.dispose?.();cleanupLuaArtifacts(object);const instance=luaEngine.run(source,createLuaHostApi(object),`${object.name||'script'}.lua`);luaScriptRuntime.set(object,instance);renderExportFields(object);const slots=instance.callbacks;if(slots.process||slots.physics)runtimeCallbacks.push({target:object,callback:({delta})=>{slots.process?.(delta);slots.physics?.(delta);}});if(showOutput){setCodeOutput(`✓ Lua 5.3 ejecutado: ${object.name}`,'success');toast('Script Lua ejecutado');}return instance;}catch(error){cleanupLuaArtifacts(object);if(showOutput)setCodeOutput(`ERROR Lua · ${object.name}\n${error.message||error}`,'error');throw error;}}
 function clearLuaScripts(){for(const [owner,runtime] of luaScriptRuntime){try{runtime.dispose?.();}catch(error){console.warn('Lua exit callback',error);}cleanupLuaArtifacts(owner);}luaScriptRuntime.clear();}
 async function runObjectScript(object,showOutput=true){if(object?.userData?.scriptLanguage==='lua')return runLuaObjectScript(object,showOutput);if(object?.userData?.script?.trim()&&showOutput)setCodeOutput(`Este objeto tiene un script anterior ${object.userData.scriptLanguage||''}. Se conservó sin ejecutarlo; crea su versión Lua para usarlo.`,'info');}
 $('mainCameraBtn').onclick = () => { if(!selected || selected.userData.kind!=='camera') return; for(const o of objects) if(o.userData.kind==='camera') o.userData.main = o===selected; $('mainCameraBtn').textContent='✓ Cámara de juego principal'; refreshList(); toast(`${selected.name} será la cámara de Play`); };
-const luaStarter=`local move_speed = 4.5
-local acceleration = 12.0
-local slide_friction = 2.5
-local turn_speed = 10.0
+const playerTemplateSource = (mode) => {
+  const firstPerson = mode === 'first';
+  return `-- Controlador ${firstPerson ? 'primera' : 'tercera'} persona · Lua 5.3
+local move_speed = 4.5
+local acceleration = 14.0
+local slide_friction = 3.2
+local turn_speed = 12.0
 
 local velocity_x = 0
 local velocity_z = 0
 
 function _ready()
     enable_joystick()
+    ${firstPerson ? 'create_first_person_camera(1.45)' : 'create_follow_camera(5.5, 2.4)'}
 end
 
 function _process(delta)
-    -- La dirección del joystick se calcula relativa al ángulo horizontal de la cámara.
+    -- Arriba = hacia delante de la cámara; izquierda/derecha siguen su orientación.
     local yaw = camera_yaw()
     local stick_x = joystick_x()
-    local stick_y = joystick_y()
-    local forward_input = -stick_y
+    local forward = -joystick_y()
 
-    local target_x = math.cos(yaw) * stick_x - math.sin(yaw) * forward_input
-    local target_z = -math.sin(yaw) * stick_x - math.cos(yaw) * forward_input
-    local input_length = math.sqrt(target_x * target_x + target_z * target_z)
+    local target_x = math.cos(yaw) * stick_x - math.sin(yaw) * forward
+    local target_z = -math.sin(yaw) * stick_x - math.cos(yaw) * forward
+    local magnitude = math.sqrt(target_x * target_x + target_z * target_z)
 
-    if input_length > 1.0 then
-        target_x = target_x / input_length
-        target_z = target_z / input_length
-        input_length = 1.0
+    if magnitude > 1.0 then
+        target_x = target_x / magnitude
+        target_z = target_z / magnitude
+        magnitude = 1.0
     end
 
-    if input_length > 0.05 then
+    if magnitude > 0.06 then
         target_x = target_x * move_speed
         target_z = target_z * move_speed
         local blend = math.min(acceleration * delta, 1.0)
         velocity_x = velocity_x + (target_x - velocity_x) * blend
         velocity_z = velocity_z + (target_z - velocity_z) * blend
 
-        -- El modelo mira hacia donde avanza; al girar la cámara cambia la referencia
-        -- del joystick, no se invierten sus direcciones.
-        local facing = math.atan(-velocity_x, -velocity_z)
-        local diff = math.atan(math.sin(facing - self.rotation.y), math.cos(facing - self.rotation.y))
-        self.rotation.y = self.rotation.y + diff * math.min(turn_speed * delta, 1.0)
+        -- Orienta el cuerpo suavemente hacia el movimiento, sin invertir controles.
+        local desired_yaw = math.atan(-velocity_x, -velocity_z)
+        local difference = math.atan(
+            math.sin(desired_yaw - self.rotation.y),
+            math.cos(desired_yaw - self.rotation.y)
+        )
+        self.rotation.y = self.rotation.y + difference * math.min(turn_speed * delta, 1.0)
     else
-        -- Conserva el impulso y se desliza hasta detenerse.
+        -- Suelta el joystick y el personaje frena con una inercia corta y controlable.
         local friction = math.exp(-slide_friction * delta)
         velocity_x = velocity_x * friction
         velocity_z = velocity_z * friction
-        if math.abs(velocity_x) < 0.02 then velocity_x = 0 end
-        if math.abs(velocity_z) < 0.02 then velocity_z = 0 end
+        if math.abs(velocity_x) < 0.025 then velocity_x = 0 end
+        if math.abs(velocity_z) < 0.025 then velocity_z = 0 end
     end
 
     self.position.x = self.position.x + velocity_x * delta
     self.position.z = self.position.z + velocity_z * delta
 end
 `;
+};
+const luaStarter = playerTemplateSource('third');
 function saveCurrentScriptEditor(){if(!selected||!$('codePanel').classList.contains('open'))return;writeLuaScript(selected,$('codeEditor').value);}
 function openLuaScript(){
   if(isPlaying)stopPlay();if(!selected){toast('Selecciona un objeto primero');return;}
@@ -1057,7 +1080,40 @@ function openLuaScript(){
 }
 function openCode(){openLuaScript();}
 $('objectScriptBtn').onclick=()=>{if(!selected){toast('Selecciona un objeto primero');return;}openLuaScript();};
-$('luaTemplateBtn').onclick=()=>{if(!selected)return;writeLuaScript(selected,luaStarter);$('codeEditor').value=luaStarter;$('codePanel').classList.add('open');$('scriptTarget').textContent=`Lua 5.3 · ${selected.name} · .lua`;updateCodeHighlight();renderExportFields(selected);setCodeOutput('Plantilla Lua para jugador cargada.','info');scheduleSceneSave();};
+const luaTemplateMenu=document.createElement('div');
+luaTemplateMenu.id='luaTemplateMenu';
+luaTemplateMenu.className='lua-template-menu';
+luaTemplateMenu.setAttribute('role','menu');
+luaTemplateMenu.innerHTML='<button type="button" role="menuitem" data-mode="third">🎥  Tercera persona<small>Cámara detrás del jugador</small></button><button type="button" role="menuitem" data-mode="first">👁  Primera persona<small>Cámara a la altura de los ojos</small></button>';
+document.body.append(luaTemplateMenu);
+function closeLuaTemplateMenu(){luaTemplateMenu.classList.remove('open');}
+function loadPlayerTemplate(mode){
+  if(!selected){toast('Selecciona primero el objeto del jugador');return;}
+  const source=playerTemplateSource(mode);
+  if(selected.userData.scriptLanguage!=='lua')adoptLuaScript(selected);
+  writeLuaScript(selected,source);
+  $('codeEditor').value=source;
+  $('codePanel').classList.add('open');
+  $('scriptTarget').textContent=`Lua 5.3 · ${selected.name} · ${mode==='first'?'Primera persona':'Tercera persona'}`;
+  updateCodeHighlight();renderExportFields(selected);
+  setCodeOutput(`Controlador ${mode==='first'?'de primera':'de tercera'} persona cargado. Al seleccionarlo, reemplaza el script Lua actual del objeto.`, 'info');
+  closeLuaTemplateMenu();scheduleSceneSave();
+}
+$('luaTemplateBtn').onclick=(event)=>{
+  if(!selected){toast('Selecciona primero el objeto del jugador');return;}
+  const rect=$('luaTemplateBtn').getBoundingClientRect();
+  luaTemplateMenu.style.left=`${Math.max(6,Math.min(window.innerWidth-210,rect.left))}px`;
+  luaTemplateMenu.style.top=`${Math.min(window.innerHeight-130,rect.bottom+4)}px`;
+  luaTemplateMenu.classList.toggle('open');
+  event.stopPropagation();
+};
+luaTemplateMenu.addEventListener('click',event=>{
+  const option=event.target.closest('button[data-mode]');
+  if(option)loadPlayerTemplate(option.dataset.mode);
+});
+document.addEventListener('pointerdown',event=>{
+  if(luaTemplateMenu.classList.contains('open')&&!luaTemplateMenu.contains(event.target)&&event.target!==$('luaTemplateBtn'))closeLuaTemplateMenu();
+});
 $('luaImportBtn').onclick=()=>{if(!selected){toast('Selecciona el objeto que recibirá el script .lua');return;}$('scriptFileInput').click();};
 $('scriptFileInput').onchange=async event=>{const file=event.target.files?.[0];if(!file)return;try{const text=await file.text();openLuaScript();writeLuaScript(selected,text);$('codeEditor').value=text;updateCodeHighlight();renderExportFields(selected);scheduleSceneSave();toast(`Script Lua abierto: ${file.name}`);}catch(error){toast(`No se pudo abrir el script: ${error.message}`);}finally{event.target.value='';}};
 $('luaExportBtn').onclick=()=>{if(!selected){toast('Selecciona un objeto para guardar su .lua');return;}saveCurrentScriptEditor();const blob=new Blob([selected.userData.script||''],{type:'text/plain;charset=utf-8'});const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download=`${String(selected.name||'script').replace(/[^a-z0-9_-]+/gi,'_')}.lua`;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);toast('Archivo .lua guardado');};
