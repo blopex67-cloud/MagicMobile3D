@@ -786,7 +786,44 @@ restoreImportedModels();
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
 let downX = 0, downY = 0;
-renderer.domElement.addEventListener('pointerdown', (event) => { downX = event.clientX; downY = event.clientY; });
+let cameraSwipe = null;
+let savedPlayTouchAction = '';
+renderer.domElement.addEventListener('pointerdown', (event) => {
+  downX = event.clientX; downY = event.clientY;
+  if (!isPlaying || event.button !== 0 || event.target.closest?.('[data-hud="true"]')) return;
+  cameraSwipe = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+  renderer.domElement.setPointerCapture?.(event.pointerId);
+  event.preventDefault();
+}, { passive: false });
+renderer.domElement.addEventListener('pointermove', (event) => {
+  if (!isPlaying || !cameraSwipe || event.pointerId !== cameraSwipe.pointerId || !playCamera) return;
+  const dx = event.clientX - cameraSwipe.x;
+  const dy = event.clientY - cameraSwipe.y;
+  cameraSwipe.x = event.clientX;
+  cameraSwipe.y = event.clientY;
+  const sensitivity = 0.005;
+  const followTarget = playCamera.userData.followTarget;
+  if (followTarget && playCamera.parent) {
+    // Follow-camera rig: horizontal drags orbit around the player; vertical drags tilt.
+    const rig = playCamera.parent;
+    rig.rotation.y -= dx * sensitivity;
+    rig.rotation.x = THREE.MathUtils.clamp(rig.rotation.x - dy * sensitivity, -1.35, 0.35);
+    followTarget.updateWorldMatrix(true, true);
+  } else {
+    // A manually placed Game Camera can also be aimed by swiping the screen.
+    playCamera.rotation.y -= dx * sensitivity;
+    playCamera.rotation.x = THREE.MathUtils.clamp(playCamera.rotation.x + dy * sensitivity, -1.35, 1.35);
+  }
+  event.preventDefault();
+}, { passive: false });
+function finishCameraSwipe(event) {
+  if (!cameraSwipe || event.pointerId !== cameraSwipe.pointerId) return;
+  cameraSwipe = null;
+  try { renderer.domElement.releasePointerCapture?.(event.pointerId); } catch {}
+}
+renderer.domElement.addEventListener('pointerup', finishCameraSwipe);
+renderer.domElement.addEventListener('pointercancel', finishCameraSwipe);
+renderer.domElement.addEventListener('lostpointercapture', finishCameraSwipe);
 renderer.domElement.addEventListener('pointerup', (event) => {
   if (isPlaying || transformControls.dragging || Math.hypot(event.clientX - downX, event.clientY - downY) > 9) return;
   const rect = renderer.domElement.getBoundingClientRect();
@@ -971,6 +1008,8 @@ async function enterPlay() {
   $('codePanel').classList.remove('open');
   disableJoystick();
   joystickEnabled=hudObjects.some(item=>item.type==='joystick');
+  savedPlayTouchAction = renderer.domElement.style.touchAction;
+  renderer.domElement.style.touchAction = 'none';
   runtimeCallbacks = [];
   clearLuaScripts();hudClickCallbacks.clear();for(const area of objects.filter(o=>o.userData.kind==='area')){area.userData.areaCallbacks=[];area.userData.areaEntered=new Set();}
   isPlaying = true;applyPostProcessing(postFxSettings,false);
@@ -1008,6 +1047,8 @@ function stopPlay() {
   if (!isPlaying) return;
   cancelHudDrag();
   isPlaying = false;applyPostProcessing(postFxSettings,false);
+  cameraSwipe = null;
+  renderer.domElement.style.touchAction = savedPlayTouchAction;
   runtimeCallbacks = [];
   clearLuaScripts();hudClickCallbacks.clear();for(const area of objects.filter(o=>o.userData.kind==='area')){area.userData.areaCallbacks=[];area.userData.areaEntered=new Set();}
   disableJoystick();
