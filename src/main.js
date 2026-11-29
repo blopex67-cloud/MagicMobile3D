@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { compileMG } from './mgscript.js';
+import { readMGScript, writeMGScript } from './mgscript-store.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -408,6 +409,8 @@ function updateInspector() {
   selectionBox.setFromObject(selected);
 }
 function choose(object) {
+  // Persist the previous object's editor contents before changing selection.
+  if(selected&&$('codePanel').classList.contains('open')){writeMGScript(selected,$('codeEditor').value);scheduleSceneSave();}
   selectedHud = null;$('duplicateObjectBtn').style.display=object&&!is2D?'block':'none';$('resetTransformBtn').style.display=object&&!is2D?'block':'none';
   $('transformInspector').style.display='block';$('hudInspector').style.display='none';$('materialInspector').style.display='none';$('worldEnvironmentInspector').style.display='none';$('postProcessInspector').style.display='none';$('soundInspector').style.display='none';$('particleInspector').style.display='none';$('objectScriptBtn').style.display='block';$('scriptExports').style.display='none';$('modelAnimations').style.display='none';
   document.querySelectorAll('.hud-widget').forEach((node) => node.classList.remove('selected'));
@@ -427,8 +430,10 @@ function choose(object) {
   $('mainCameraBtn').style.display = object.userData.kind === 'camera' ? 'block' : 'none';
   $('mainCameraBtn').textContent = object.userData.main ? '✓ Cámara de juego principal' : '◎ Usar como cámara de juego';
   updateInspector();
-  if(!$('codePanel').classList.contains('open')){$('scriptTarget').textContent=`Magic GDScript · ${object.name||'Object'}`;$('objectScriptBtn').textContent='{} Script .mg de este objeto';$('mgTemplateBtn').style.display='inline-block';$('codeEditor').value=object.userData.scriptLanguage==='mg'?object.userData.script:(object.userData.scriptVariants?.mg||'');}
-  updateCodeHighlight();
+  $('scriptTarget').textContent=`Magic GDScript · ${object.name||'Object'} · .mg`;$('objectScriptBtn').textContent='{} Script .mg de este objeto';$('mgTemplateBtn').style.display='inline-block';
+  // The editor is object-scoped: switching hierarchy rows always loads that object's own script.
+  $('codeEditor').value=readMGScript(object);
+  renderExportFields(object);updateCodeHighlight();
   selectionBox.visible = !isPlaying;
   if (!isPlaying) transformControls.attach(object);
   else transformControls.detach();
@@ -832,7 +837,7 @@ $('codeEditor').oninput = () => {
   updateCodeLineNumbers();
   if($('codeOutput').dataset.state==='error')setCodeOutput('Editando script…','info');
   if(!selected)return;
-  selected.userData.scriptLanguage='mg';selected.userData.script=$('codeEditor').value;selected.userData.scriptVariants||={};selected.userData.scriptVariants.mg=selected.userData.script;
+  writeMGScript(selected,$('codeEditor').value);
   updateCodeHighlight();renderExportFields(selected);scheduleSceneSave();
 };
 function makeScriptApi(target) {
@@ -912,26 +917,25 @@ func _process(delta: float):
     position.x += direction.x * move_speed * delta
     position.z += direction.z * move_speed * delta
 `;
-function saveCurrentScriptEditor(){if(!selected||!$('codePanel').classList.contains('open'))return;selected.userData.script=$('codeEditor').value;selected.userData.scriptLanguage='mg';selected.userData.scriptVariants||={};selected.userData.scriptVariants.mg=selected.userData.script;}
+function saveCurrentScriptEditor(){if(!selected||!$('codePanel').classList.contains('open'))return;writeMGScript(selected,$('codeEditor').value);}
 function openMGScript(){
   if(isPlaying)stopPlay();if(!selected){toast('Selecciona primero un objeto para asignarle un script .mg');return;}
   saveCurrentScriptEditor();const object=selected;object.userData.scriptVariants||={};const oldLanguage=object.userData.scriptLanguage||'javascript';
   if(oldLanguage!=='mg'&&object.userData.script?.trim())object.userData.scriptVariants[oldLanguage]=object.userData.script;
-  object.userData.script=oldLanguage==='mg'?(object.userData.script||gdscriptStarter):(object.userData.scriptVariants.mg||gdscriptStarter);
-  object.userData.scriptLanguage='mg';object.userData.scriptVariants.mg=object.userData.script;
+  writeMGScript(object,oldLanguage==='mg'?(object.userData.script||''):(object.userData.scriptVariants.mg||''));
   $('tabCoding').classList.add('active');$('codePanel').classList.add('open');$('codeEditor').value=object.userData.script;$('codeEditor').disabled=false;
   $('scriptTarget').textContent=`Magic GDScript · ${object.name} · .mg`;$('objectScriptBtn').textContent='{} Script .mg de este objeto';$('runCodeBtn').textContent='▶ Ejecutar .mg';$('codeEditor').placeholder='extends Node3D\n\nfunc _ready():\n    # código GDScript compatible';
   $('mgTemplateBtn').style.display='inline-block';updateCodeHighlight();renderExportFields(object);setCodeOutput('Archivo .mg · sintaxis GDScript compatible con el runtime Three.js de MagicMobile3D.','info');$('codeEditor').focus();scheduleSceneSave();
 }
 function openCode(){openMGScript();}
 $('objectScriptBtn').onclick=()=>{if(!selected){toast('Selecciona un objeto primero');return;}openMGScript();};
-$('mgTemplateBtn').onclick=()=>{if(!selected)return;selected.userData.scriptLanguage='mg';selected.userData.script=gdscriptStarter;selected.userData.scriptVariants||={};selected.userData.scriptVariants.mg=gdscriptStarter;$('codeEditor').value=gdscriptStarter;$('codePanel').classList.add('open');$('scriptTarget').textContent=`Magic GDScript · ${selected.name} · .mg`;updateCodeHighlight();renderExportFields(selected);setCodeOutput('Plantilla GDScript para jugador cargada.','info');scheduleSceneSave();};
+$('mgTemplateBtn').onclick=()=>{if(!selected)return;writeMGScript(selected,gdscriptStarter);$('codeEditor').value=gdscriptStarter;$('codePanel').classList.add('open');$('scriptTarget').textContent=`Magic GDScript · ${selected.name} · .mg`;updateCodeHighlight();renderExportFields(selected);setCodeOutput('Plantilla GDScript para jugador cargada.','info');scheduleSceneSave();};
 $('mgImportBtn').onclick=()=>{if(!selected){toast('Selecciona el objeto que recibirá el script .mg');return;}$('scriptFileInput').click();};
-$('scriptFileInput').onchange=async event=>{const file=event.target.files?.[0];if(!file)return;try{const text=await file.text();openMGScript();selected.userData.scriptVariants||={};selected.userData.scriptVariants.mg=text;selected.userData.script=text;selected.userData.scriptLanguage='mg';$('codeEditor').value=text;updateCodeHighlight();renderExportFields(selected);scheduleSceneSave();toast(`Script .mg abierto: ${file.name}`);}catch(error){toast(`No se pudo abrir el script: ${error.message}`);}finally{event.target.value='';}};
+$('scriptFileInput').onchange=async event=>{const file=event.target.files?.[0];if(!file)return;try{const text=await file.text();openMGScript();writeMGScript(selected,text);$('codeEditor').value=text;updateCodeHighlight();renderExportFields(selected);scheduleSceneSave();toast(`Script .mg abierto: ${file.name}`);}catch(error){toast(`No se pudo abrir el script: ${error.message}`);}finally{event.target.value='';}};
 $('mgExportBtn').onclick=()=>{if(!selected){toast('Selecciona un objeto para guardar su .mg');return;}saveCurrentScriptEditor();const blob=new Blob([selected.userData.script||''],{type:'text/plain;charset=utf-8'});const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download=`${String(selected.name||'script').replace(/[^a-z0-9_-]+/gi,'_')}.mg`;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);toast('Archivo .mg guardado');};
 $('tabCoding').onclick=openCode;
 $('closeCodeBtn').onclick=()=>{$('codePanel').classList.remove('open');};
-$('runCodeBtn').onclick=async()=>{if(!selected){toast('Selecciona un objeto antes de ejecutar');return;}selected.userData.scriptLanguage='mg';selected.userData.script=$('codeEditor').value;selected.userData.scriptVariants||={};selected.userData.scriptVariants.mg=selected.userData.script;try{await runMGObjectScript(selected,true);scheduleSceneSave();}catch(error){console.error(error);}};
+$('runCodeBtn').onclick=async()=>{if(!selected){toast('Selecciona un objeto antes de ejecutar');return;}writeMGScript(selected,$('codeEditor').value);try{await runMGObjectScript(selected,true);scheduleSceneSave();}catch(error){console.error(error);}};
 async function enterPlay() {
   if (isPlaying) return;
   if(is2D)exit2D();

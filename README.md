@@ -1,9 +1,10 @@
-# MagicMobile3D v0.18.0
+# MagicMobile3D v0.18.1
 
 Editor de escenas y juegos 3D para Android, con visor Three.js y proyectos Cordova. La programación de juego se hace mediante scripts **`.mg` con sintaxis estilo GDScript**. El editor HTML de gameplay y Python ya no aparecen en la interfaz.
 
 ## Lo de esta versión
 
+- **Scripts separados por objeto:** al cambiar de fila, el editor guarda el script actual y carga el del nuevo objeto; objetos nuevos empiezan vacíos y la plantilla Player se agrega solo al elegirla.
 - **Magic GDScript `.mg`:** editor único con abrir/guardar archivo, plantilla, líneas numeradas, errores rojos y panel ampliable. Scripts anteriores se archivan en las variantes de escena; no se ejecutan ni se traducen automáticamente.
 - **Sintaxis GDScript compatible:** `extends Node3D`, `@export var`, `func _ready()`, `_process(delta)`, tipado básico, `if/elif/else`, ciclos, `Vector2/Vector3/Color`, acceso a `Input`, propiedades de nodo y funciones de escena. Referencia y límites: [MAGIC_SCRIPT_MG.md](MAGIC_SCRIPT_MG.md).
 - **Un solo HUD integrado:** crea texto, botones y joystick; callbacks por toque e iconos SVG incluidos localmente. Ya no hay importación de iconos desde Internet.
