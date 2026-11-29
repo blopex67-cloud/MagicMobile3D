@@ -1,4 +1,4 @@
-name: Build MagicMobile3D v0.19.0 APK
+name: Build MagicMobile3D v0.19.1 APK
 on:
   workflow_dispatch:
   push:
@@ -26,6 +26,8 @@ jobs:
         run: npm install
       - name: Test Lua 5.3 runtime
         run: npm run test:lua
+      - name: Test Lua object artifact cleanup
+        run: npm run test:lua-artifacts
       - name: Build web app
         run: npm run build
       - name: Prepare Cordova Android project
@@ -44,8 +46,8 @@ jobs:
       - name: Publish direct APK download
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.19.0
-          name: MagicMobile3D v0.19.0
+          tag_name: v0.19.1
+          name: MagicMobile3D v0.19.1
           prerelease: true
           generate_release_notes: true
           files: platforms/android/app/build/outputs/apk/debug/app-debug.apk

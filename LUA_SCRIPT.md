@@ -9,11 +9,9 @@ local move_speed = 4.5
 
 function _ready()
     enable_joystick()
-    add_hud_text("PUNTOS: 0", 5, 5)
-    add_hud_button("SALTO", 82, 80, "jump")
-    on_hud_pressed("SALTO", function()
-        self.position.y = self.position.y + 1
-    end)
+    -- El HUD es opcional; no se crea automáticamente.
+    -- add_hud_text("PUNTOS: 0", 5, 5)
+    -- add_hud_button("SALTO", 82, 80, "jump")
 end
 
 function _process(delta)
@@ -34,11 +32,12 @@ El parser y la VM implementan **Lua 5.3**: funciones, closures, tablas, metatabl
 - **Transformar el objeto asignado:** `self.position`, `self.rotation`, `self.scale`; son objetos Three.js accesibles desde Lua. `self` es el objeto que lleva el script.
 - **Crear mallas:** `add_cube(name)`, `add_sphere(name)`, `add_cylinder(name)`, `add_cone(name)`, `add_torus(name)`.
 - **Crear y actualizar HUD:** `add_hud_text(text, x, y)`, `add_hud_button(text, x, y, icon)`, `add_hud_joystick()`, `on_hud_pressed(label, callback)`, `set_hud_text(widget, text)`, `set_hud_position(widget, x, y)`. `x` e `y` son porcentajes del viewport; conserva la referencia `widget` que devuelven los constructores.
-- **Partículas:** `create_particles({name="Humo", count=80, speed=1, size=0.08, color="#ffbb55", preset="fuego", x=0, y=1, z=0})`. Presets: `fuego`, `chispas`, `lluvia`, `nieve`.
-- **Iluminación:** `create_light(name, color, intensity, distance, x, y, z)`.
+- **Partículas:** `create_particles({name="Chispas", count=240, speed=1.8, size=0.12, color="#ffbb55", preset="sparks", spread=2.5, gravity=-9.8, opacity=0.9, blending="additive", x=0, y=1, z=0})`. Parámetros: cantidad (hasta 2000), velocidad, tamaño, color, dispersión, gravedad, opacidad y mezcla aditiva/normal. Presets: `fuego`, `chispas`/`sparks`, `lluvia`/`rain`, `nieve`/`snow`. El rendimiento depende del dispositivo y la cantidad.
+- **Shaders GLSL personalizados:** `create_shader_material(vertexSource, fragmentSource)`, `apply_shader(material)`/`set_shader_material(material)` y `set_shader_uniform(material, name, value)`. Usa shaders GLSL compatibles con WebGL/Three.js; están limitados por el móvil/GPU y no equivalen a Shader Graph ni a shaders de Godot.
+- **Iluminación:** `create_light(name, color, intensity, distance, x, y, z)`, `set_emission(self, color, intensity)`.
 - **Postprocesado:** `create_post_process({enabled=true, bloom=0.8, threshold=0.75, vignette=0.35, grain=0.08, saturation=1})` y `set_post_process({...})`. Bloom consume GPU y los efectos se muestran durante Play.
 - **Entorno:** `set_world_environment({ambient=2, sunIntensity=3, fogEnabled=true, fogNear=20, fogFar=70})`.
-- **Escena:** `get_node(name)`, `get_node_or_null(name)`, `add_child(node)`, `queue_free(node)`, `create_camera()`, `create_area3d(name)`.
+- **Escena y transformaciones:** `get_node(name)`, `get_node_or_null(name)`, `add_group(name)`, `add_child(node)`, `queue_free(node)`, `create_camera()`, `create_area3d(name)`, `set_position(node,x,y,z)`, `translate(node,x,y,z)`, `set_rotation(node,x,y,z)` (grados), `set_scale(node,x,y,z)`, `look_at(node,x,y,z)`, `set_visible(node,bool)`, `raycast(origin,direction,maxDistance)`.
 - **Área de detección:** `body_entered.connect(function(body) ... end)`; las entradas se detectan con cajas delimitadoras simplificadas, no con físicas completas.
 - **Animación y sonido:** `play_animation(name)`, `play_sound(name)`, `create_audio_source(name)`. Para que suene, importa primero un audio en un `Audio Source` desde Assets; luego el script puede reproducirlo por nombre.
 - **Entrada:** `Input.is_action_pressed("jump")`, `Input.get_vector("left", "right", "up", "down")`, `enable_joystick()`, `joystick_x()`, `joystick_y()`. `jump`, flechas y WASD están mapeados en el editor.
@@ -68,3 +67,36 @@ function _ready()
     create_particles({name="Chispas", preset="chispas", count=60, x=0, y=1, z=0})
 end
 ```
+
+## Shader animado desde Lua
+
+El shader se compila en la GPU del dispositivo al aplicarlo. Es GLSL de Three.js/WebGL, no HLSL ni el lenguaje de materiales de Godot. Mantén el shader compacto y pruébalo en el Android objetivo; una compilación GLSL inválida aparece en la consola de Coding.
+
+```lua
+local shader
+function _ready()
+    shader = create_shader_material([[
+        varying vec2 vUv;
+        void main() {
+            vUv = uv;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+    ]], [[
+        uniform float uTime;
+        uniform vec3 uColor;
+        varying vec2 vUv;
+        void main() {
+            float pulse = 0.65 + 0.35 * sin(uTime * 3.0 + vUv.y * 5.0);
+            gl_FragColor = vec4(uColor * pulse, 1.0);
+        }
+    ]])
+    apply_shader(shader)
+    set_shader_uniform(shader, "uColor", Color("#35cfff"))
+end
+
+function _process(delta)
+    set_shader_uniform(shader, "uTime", Time.get_ticks_msec() / 1000.0)
+end
+```
+
+Los objetos, partículas, HUD y materiales creados por el script se tratan como recursos de ejecución: al volver a ejecutar ese objeto o salir de Play, el editor los limpia para que no se acumulen ni queden guardados por accidente. El HUD fijo que se añade desde la pestaña 2D/HUD sí se conserva en la escena. Al cargar un proyecto antiguo también se eliminan widgets HUD exactamente duplicados (mismo tipo, texto y posición), que podían quedar por ejecuciones anteriores.
