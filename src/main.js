@@ -984,7 +984,7 @@ void main(){
    raycast:(origin,direction,maxDistance=100)=>{origin=luaVector3(origin);direction=luaVector3(direction);if(!origin||!direction)return null;const ray=new THREE.Raycaster(origin,direction.clone().normalize(),0,THREE.MathUtils.clamp(Number(maxDistance)||100,0,10000));const hits=ray.intersectObjects(objects,true).filter(hit=>!hit.object.userData.editorGlyph);return hits.length?hits[0]:null;},add_group:(name='Group')=>{const group=new THREE.Group();group.name=String(name);group.userData.kind='group';return group;},set_position:(reference,x=0,y=0,z=0)=>{const object=resolveLuaNode(reference)||target;const vector=luaVector3(x);if(vector)object.position.copy(vector);else object.position.set(Number(x)||0,Number(y)||0,Number(z)||0);return object.position;},translate:(reference,x=0,y=0,z=0)=>{const object=resolveLuaNode(reference)||target;const vector=luaVector3(x);if(vector)object.position.add(vector);else object.position.add(new THREE.Vector3(Number(x)||0,Number(y)||0,Number(z)||0));return object.position;},set_rotation:(reference,x=0,y=0,z=0)=>{const object=resolveLuaNode(reference)||target;const vector=luaVector3(x);if(vector)object.rotation.set(vector.x,vector.y,vector.z);else object.rotation.set(THREE.MathUtils.degToRad(Number(x)||0),THREE.MathUtils.degToRad(Number(y)||0),THREE.MathUtils.degToRad(Number(z)||0));return object.rotation;},set_scale:(reference,x=1,y=1,z=1)=>{const object=resolveLuaNode(reference)||target;const vector=luaVector3(x);if(vector)object.scale.copy(vector);else object.scale.set(Number(x)||1,Number(y)||1,Number(z)||1);return object.scale;},look_at:(reference,x=0,y=0,z=0)=>{const object=resolveLuaNode(reference)||target;object.lookAt(Number(x)||0,Number(y)||0,Number(z)||0);return true;},set_visible:(reference,visible=true)=>{const object=resolveLuaNode(reference)||target;object.visible=!!visible;return object.visible;},set_emission:(reference,color='#ffffff',intensity=1)=>{const object=resolveLuaNode(reference)||target;color=luaColor(color);object.traverse(child=>{if(child.isMesh)for(const mat of(Array.isArray(child.material)?child.material:[child.material])){if(mat?.emissive){mat.emissive.set(color);mat.emissiveIntensity=Math.max(0,Number(intensity)||0);mat.needsUpdate=true;}}});return true;},
    set_post_process:settings=>{if(!postFxTouched){postFxTouched=true;trackLuaCleanup(target,()=>applyPostProcessing(previousPostFx,false));}return applyPostProcessing(luaTableOptions(settings),false);},set_world_environment:settings=>{if(!worldTouched){worldTouched=true;trackLuaCleanup(target,()=>{worldSettings={...previousWorld};applyWorldSettings(worldSettings);});}worldSettings={...worldSettings,...luaTableOptions(settings)};applyWorldSettings(worldSettings);return worldSettings;},get_node:name=>luaObjectHandle(find(name),target,false),get_node_or_null:name=>luaObjectHandle(find(name),target,false),
    add_child:reference=>{const child=resolveLuaNode(reference);if(child&&child!==target){const isNew=!objects.includes(child);target.attach(child);if(isNew){objects.push(child);trackLuaObject(target,child);}else if(!child.userData.luaRuntimeOnly)scheduleSceneSave();}return luaObjectHandle(child,target,false);},queue_free:reference=>{const node=resolveLuaNode(reference)||target;if(objects.includes(node)){scene.remove(node);objects.splice(objects.indexOf(node),1);luaNodeHandleRegistry.delete(node.userData.__magicLuaObjectHandle);}else node.parent?.remove(node);if(!node.userData.luaRuntimeOnly)scheduleSceneSave();},
-   play_sound:name=>base.playSound(name||target),play_animation:name=>base.playAnimation(target,String(name)),set_color:color=>base.setColor(luaColor(color)),enable_joystick:()=>enableJoystick(),joystick_x:()=>joystickState.x,joystick_y:()=>joystickState.y,
+   play_sound:name=>base.playSound(name||target),play_animation:name=>base.playAnimation(target,String(name)),set_color:color=>base.setColor(luaColor(color)),enable_joystick:()=>enableJoystick(),joystick_x:()=>joystickState.x,joystick_y:()=>joystickState.y,camera_yaw:()=>{const activeCamera=isPlaying&&playCamera?playCamera:(objects.find(o=>o.userData.kind==='camera'&&o.userData.main)||camera);activeCamera.updateWorldMatrix(true,false);const forward=activeCamera.getWorldDirection(new THREE.Vector3());return Math.atan2(-forward.x,-forward.z);},
    move_toward:(from,to,amount)=>THREE.MathUtils.damp(Number(from),Number(to),Math.max(0,Number(amount)||0),Math.max(0,delta)),move_and_slide:()=>{target.position.addScaledVector(target.userData.luaVelocity,Math.max(0,delta));return false;},
    create_camera:()=>luaObjectHandle(addGameCamera({runtimeOwner:target}),target,false),create_follow_camera:(distance=4.5,height=2.2)=>{const cam=addGameCamera({runtimeOwner:target});for(const other of objects)if(other.userData.kind==='camera')other.userData.main=other===cam;const rig=new THREE.Group();rig.name=`FollowRig ${cam.name}`;rig.userData.luaRuntimeOnly=true;scene.add(rig);rig.add(cam);cam.position.set(0,0,0);cam.rotation.set(0,0,0);cam.up.set(0,1,0);cam.userData.followTarget=target;cam.userData.followDistance=Math.max(.5,Number(distance)||4.5);cam.userData.followLookHeight=Math.max(.1,Number(height)||2.2)*.45;cam.userData.orbitYaw=0;cam.userData.orbitPitch=.28;trackLuaCleanup(target,()=>rig.removeFromParent());return luaObjectHandle(cam,target,false);},create_audio_source:name=>luaObjectHandle(createLuaAudioSource(name||'Audio Source',target),target,false),create_post_process:settings=>{if(!postFxTouched){postFxTouched=true;trackLuaCleanup(target,()=>applyPostProcessing(previousPostFx,false));}return createPostProcessNode(luaTableOptions(settings),target);},create_area3d:(name)=>luaObjectHandle(createAreaNode(name||undefined,target),target,false),print:(...args)=>setCodeOutput(args.map(v=>String(v)).join(' '),'info'),bind_callbacks:()=>{},set_delta:value=>{delta=Number(value)||0;}
   };
@@ -994,18 +994,57 @@ function clearLuaScripts(){for(const [owner,runtime] of luaScriptRuntime){try{ru
 async function runObjectScript(object,showOutput=true){if(object?.userData?.scriptLanguage==='lua')return runLuaObjectScript(object,showOutput);if(object?.userData?.script?.trim()&&showOutput)setCodeOutput(`Este objeto tiene un script anterior ${object.userData.scriptLanguage||''}. Se conservó sin ejecutarlo; crea su versión Lua para usarlo.`,'info');}
 $('mainCameraBtn').onclick = () => { if(!selected || selected.userData.kind!=='camera') return; for(const o of objects) if(o.userData.kind==='camera') o.userData.main = o===selected; $('mainCameraBtn').textContent='✓ Cámara de juego principal'; refreshList(); toast(`${selected.name} será la cámara de Play`); };
 const luaStarter=`local move_speed = 4.5
+local acceleration = 12.0
+local slide_friction = 2.5
+local turn_speed = 10.0
+
+local velocity_x = 0
+local velocity_z = 0
 
 function _ready()
     enable_joystick()
-    -- HUD opcional: descomenta y personaliza si quieres crearlo desde el script.
-    -- add_hud_text("Puntos: 0", 5, 5)
-    -- add_hud_button("SALTO", 82, 80, "jump")
 end
 
 function _process(delta)
-    local direction = Vector3(joystick_x(), 0, joystick_y())
-    self.position.x = self.position.x + direction.x * move_speed * delta
-    self.position.z = self.position.z + direction.z * move_speed * delta
+    -- La dirección del joystick se calcula relativa al ángulo horizontal de la cámara.
+    local yaw = camera_yaw()
+    local stick_x = joystick_x()
+    local stick_y = joystick_y()
+    local forward_input = -stick_y
+
+    local target_x = math.cos(yaw) * stick_x - math.sin(yaw) * forward_input
+    local target_z = -math.sin(yaw) * stick_x - math.cos(yaw) * forward_input
+    local input_length = math.sqrt(target_x * target_x + target_z * target_z)
+
+    if input_length > 1.0 then
+        target_x = target_x / input_length
+        target_z = target_z / input_length
+        input_length = 1.0
+    end
+
+    if input_length > 0.05 then
+        target_x = target_x * move_speed
+        target_z = target_z * move_speed
+        local blend = math.min(acceleration * delta, 1.0)
+        velocity_x = velocity_x + (target_x - velocity_x) * blend
+        velocity_z = velocity_z + (target_z - velocity_z) * blend
+
+        -- El modelo mira hacia donde avanza; al girar la cámara cambia la referencia
+        -- del joystick, no se invierten sus direcciones.
+        local facing = math.atan(-velocity_x, -velocity_z)
+        local diff = math.atan(math.sin(facing - self.rotation.y), math.cos(facing - self.rotation.y))
+        self.rotation.y = self.rotation.y + diff * math.min(turn_speed * delta, 1.0)
+    else
+        -- Conserva el impulso y se desliza hasta detenerse.
+        local friction = math.exp(-slide_friction * delta)
+        velocity_x = velocity_x * friction
+        velocity_z = velocity_z * friction
+        if math.abs(velocity_x) < 0.02 then velocity_x = 0 end
+        if math.abs(velocity_z) < 0.02 then velocity_z = 0 end
+    end
+
+    self.position.x = self.position.x + velocity_x * delta
+    self.position.z = self.position.z + velocity_z * delta
 end
 `;
 function saveCurrentScriptEditor(){if(!selected||!$('codePanel').classList.contains('open'))return;writeLuaScript(selected,$('codeEditor').value);}
